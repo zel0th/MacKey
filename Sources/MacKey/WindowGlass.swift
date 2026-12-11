@@ -89,7 +89,7 @@ struct AboutMacKeyView: View {
             VStack(spacing: 16) {
                 Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 80, height: 80)
                 Text("MacKey").font(.title.weight(.semibold))
-                Text("Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.3")").foregroundStyle(.secondary)
+                Text("Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.4")").foregroundStyle(.secondary)
                 Text("SwiftUI · Векторная клавиатура · Локальная статистика")
                     .font(.callout).multilineTextAlignment(.center)
                 Text("Полностью создано с помощью OpenAI Codex (ChatGPT)")

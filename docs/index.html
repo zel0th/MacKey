@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn touch typing on your Mac with color-coded finger guides, adaptive lessons in 11 languages and per-key statistics. Download MacKey for Apple silicon.">
+  <title>MacKey — Touch typing for Mac</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #fafbf9;
+      --ink: #182725;
+      --text: #465754;
+      --link: #106251;
+      --rule: #d2ddda;
+      --tint: #eaf4ef;
+      --surface: #fff;
+      --wash: #d9f2e7;
+      --glow: #dce4fd;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #131b1d;
+        --ink: #edf6f4;
+        --text: #b3c7c4;
+        --link: #89dac2;
+        --rule: #334749;
+        --tint: #1c3331;
+        --surface: #1b2729;
+        --wash: #163a34;
+        --glow: #263552;
+      }
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--paper);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--link); text-underline-offset: .22em }
+    a:hover { text-decoration-thickness: 2px }
+    :focus-visible { outline: 3px solid var(--link); outline-offset: 5px }
+    h1, h2, h3, p, figure { margin: 0 }
+    h1, h2, h3, strong { color: var(--ink) }
+    h1, h2 { line-height: 1.06; font-weight: 650; letter-spacing: -.055em; text-wrap: balance }
+    h1 { font-size: clamp(3.6rem, 5.7vw, 5.35rem) }
+    h1 em { display: block; font: italic 1.04em/1.07 Georgia, serif; color: var(--link) }
+    h2 { font-size: clamp(2.15rem, 3.5vw, 3.25rem) }
+    h3 { font-size: 1.22rem; letter-spacing: -.025em }
+    code, kbd { font: .88em var(--mono); color: var(--ink) }
+    kbd { white-space: nowrap; border: 1px solid var(--rule); border-radius: 5px; padding: .12em .4em }
+    .wrap { width: min(90%, 1180px); margin-inline: auto }
+    header, nav, .brand, .actions, footer { display: flex; align-items: center }
+    header, footer { justify-content: space-between; gap: 18px; padding-block: 25px }
+    .brand { gap: 10px; color: var(--ink); font-size: 1.28rem; font-weight: 680; letter-spacing: -.045em }
+    nav, .actions { gap: 24px; flex-wrap: wrap }
+    nav a { padding-block: 9px; color: var(--ink); font-size: .94rem; text-decoration: none }
+    nav a:hover { text-decoration: underline }
+    .hero, .report, .setup { display: grid; grid-template-columns: 4fr 5fr; align-items: center; gap: 6% }
+    .hero { padding-block: clamp(54px, 7vw, 94px) clamp(72px, 9vw, 126px) }
+    .intro { max-width: 29em; font-size: clamp(1.07rem, 1.55vw, 1.25rem); margin: 24px 0 34px; text-wrap: pretty }
+    .actions { gap: 18px; font-size: .95rem; font-weight: 600 }
+    .download {
+      display: inline-flex; align-items: center; gap: 10px; padding: 14px 23px;
+      border-radius: 40px; background: var(--ink); color: var(--paper); text-decoration: none;
+    }
+    .download:hover { background: var(--link) }
+    .requirements { font-size: .89rem; margin-top: 16px }
+    .demo {
+      position: relative; isolation: isolate; min-width: 0;
+      color: #edf0f6; container-type: inline-size;
+    }
+    .demo::before {
+      content: ""; position: absolute; inset: -14% -7%; z-index: -1;
+      border-radius: 42%; background: linear-gradient(130deg, var(--wash) 25%, var(--glow) 80%); filter: blur(36px);
+    }
+    .window {
+      border: 1px solid #46505a; border-radius: 4cqw;
+      background: linear-gradient(135deg, #30373e, #20242a 75%);
+      box-shadow: 0 4cqw 7cqw -3cqw #11182e58, 0 1cqw 2cqw -1cqw #1729284d;
+    }
+    .titlebar {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+      padding: 3cqw 4cqw; font-size: 2.4cqw; border-radius: 4cqw 4cqw 0 0;
+      background: #ffffff09; border-bottom: 1px solid #ffffff10;
+    }
+    .lights {
+      height: 1.8cqw; width: 1.8cqw; border-radius: 50%; background: #fc746a;
+      box-shadow: 3cqw 0 #efba58, 6cqw 0 #6cc884;
+    }
+    .typing {
+      margin: 4.3cqw 5cqw 4.6cqw; font: 4.5cqw/1.55 var(--mono);
+      letter-spacing: -.035em; white-space: nowrap;
+    }
+    .typed { color: #9baab4 }
+    mark { color: #142b33; background: #99d5ec; padding-block: .08em }
+    .board { padding-inline: 4cqw; font: 500 2.35cqw var(--mono) }
+    .row { display: flex; justify-content: center; gap: 1cqw; margin-bottom: 1cqw }
+    .row span {
+      display: grid; place-items: center; width: 7.15cqw; height: 7.15cqw;
+      border-radius: 1.4cqw; border: 1px solid currentColor;
+      background: color-mix(in srgb, currentColor 11%, transparent);
+    }
+    .row span:nth-child(1) { color: #e899a6 }
+    .row span:nth-child(2) { color: #e0c282 }
+    .row span:nth-child(3) { color: #a8cc8f }
+    .row span:nth-child(4), .row span:nth-child(5) { color: #87c4d9 }
+    .row span:nth-child(6), .row span:nth-child(7) { color: #c2a3e3 }
+    .row span:nth-child(8) { color: #82ccb3 }
+    .row span:nth-child(9) { color: #e6b582 }
+    .row span:nth-child(10) { color: #e896ba }
+    .row .target {
+      font-weight: 750; background: #c2a3e34d; box-shadow: inset 0 0 0 .24cqw #c2a3e3, 0 0 2.5cqw #c2a3e333;
+    }
+    .home { padding-left: 2.2cqw }
+    .bottom { padding-left: 9.5cqw }
+    .space { height: 5cqw; width: 38%; margin: 0 auto; background: #ffffff07; border: 1px solid #ffffff5c; border-radius: 1.4cqw }
+    .hint { display: flex; justify-content: center; align-items: center; gap: 1.4cqw; font-size: 2.55cqw; padding-block: 3.5cqw; color: #dbc2f4 }
+    .hint::before { content: ""; width: 1.15cqw; height: 1.15cqw; border-radius: 50%; background: currentColor }
+    .report, .setup { padding-block: clamp(54px, 6.5vw, 92px); border-block-start: 1px solid var(--rule) }
+    .overline { color: var(--link); font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .105em; margin-bottom: 18px }
+    .report p:not(.overline), .setup p:not(.overline) { margin-top: 18px }
+    .example { background: var(--surface); border: 1px solid var(--rule); border-radius: 22px; padding: clamp(18px, 3.5vw, 36px) }
+    .example figcaption { font-size: .95rem; font-weight: 600; color: var(--ink); margin-bottom: 12px }
+    .result {
+      display: grid; align-items: center; grid-template-columns: auto 1fr auto;
+      column-gap: 18px; padding: 20px 0; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums;
+    }
+    .result:last-child { padding-bottom: 0 }
+    .glyph { font: 1.45rem var(--mono); color: var(--link); background: var(--tint); width: 50px; height: 50px; display: grid; place-items: center; border-radius: 12px }
+    .result strong { font-size: 1.45rem; letter-spacing: -.04em }
+    .result .low { color: var(--text); font-size: .91rem; font-weight: 500; letter-spacing: 0 }
+    .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5%; padding: 14px 0 72px }
+    .features p { font-size: 1rem; margin-top: 8px }
+    .setup { align-items: start }
+    .setup ol { padding: 0 0 0 1.35em; margin: 0 }
+    .setup li { padding-left: .55em }
+    .setup li + li { margin-top: 20px }
+    .setup li::marker { font-weight: 650; color: var(--link) }
+    .note { font-size: .95rem }
+    footer { border-top: 1px solid var(--rule); font-size: .86rem; flex-wrap: wrap }
+    @media (max-width: 930px) {
+      .hero, .report, .setup { grid-template-columns: 1fr; gap: 40px }
+      .hero { text-align: center; padding-block: 46px 74px }
+      .intro { margin-inline: auto }
+      .actions { justify-content: center }
+      .demo { width: min(100%, 590px); margin: 15px auto 0 }
+      .demo::before { inset-inline: 0 }
+      .report, .features, .setup { width: min(100%, 640px); margin-inline: auto }
+      .features { grid-template-columns: 1fr; gap: 24px; padding: 0 0 52px }
+    }
+    @media (max-width: 545px) {
+      header { gap: 10px; padding-block: 16px }
+      nav { gap: 15px }
+      nav a { font-size: .88rem }
+      .brand { font-size: 1.12rem; gap: 7px }
+      .brand svg { width: 32px }
+      h1 { font-size: clamp(2.85rem, 12vw, 3.8rem) }
+      .actions { flex-direction: column; gap: 16px }
+      .hero { padding-top: 37px }
+      .result { grid-template-columns: auto 1fr; gap: 2px 14px; font-size: .96rem }
+      .glyph { grid-row: span 2 }
+      .result strong { font-size: 1.15rem }
+      .hint { font-size: 3.5cqw }
+      .titlebar { font-size: 3.4cqw }
+      .requirements { font-size: .84rem }
+    }
+    @media (forced-colors: active) {
+      .row .target, .download { outline: 2px solid ButtonText }
+      .demo::before { display: none }
+    }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <div class="brand">
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="10" fill="#242c39"/>
+        <g stroke-width=".65" fill-opacity=".18">
+          <rect x="6" y="9" width="8.5" height="8.5" rx="2" fill="#87c4d9" stroke="#87c4d9"/>
+          <rect x="15.75" y="9" width="8.5" height="8.5" rx="2" fill="#c2a3e3" stroke="#c2a3e3"/>
+          <rect x="25.5" y="9" width="8.5" height="8.5" rx="2" fill="#82ccb3" stroke="#82ccb3"/>
+          <rect x="6" y="19" width="8.5" height="8.5" rx="2" fill="#e899a6" stroke="#e899a6"/>
+          <rect x="15.75" y="19" width="8.5" height="8.5" rx="2" fill="#e0c282" stroke="#e0c282"/>
+          <rect x="25.5" y="19" width="8.5" height="8.5" rx="2" fill="#a8cc8f" stroke="#a8cc8f"/>
+        </g>
+        <path d="M11.5 31h17" stroke="#afbbcb" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      MacKey
+    </div>
+    <nav aria-label="Main"><a href="#install">Install</a><a href="https://github.com/zel0th/MacKey">Source code ↗</a></nav>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">Learn to type <em>by touch.</em></h1>
+        <p class="intro">MacKey shows you which finger to use next. Practice in 11 languages with lessons that adapt to the letters you miss.</p>
+        <div class="actions">
+          <a class="download" href="https://github.com/zel0th/MacKey/releases/download/v1.0.4/MacKey-1.0.4-macOS-arm64.zip">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 14v3h14v-3"/></svg>
+            Download for Mac
+          </a>
+          <a href="https://github.com/zel0th/MacKey/releases/tag/v1.0.4">Release notes · 1.0.4</a>
+        </div>
+        <p class="requirements">Apple silicon · macOS 14 or later · Russian interface</p>
+      </div>
+      <figure class="demo" role="img" aria-label="Illustration of an English exercise. The next letter is h, and the matching purple H key is highlighted for the right index finger.">
+        <div class="window" aria-hidden="true">
+          <div class="titlebar"><span class="lights"></span>MacKey</div>
+          <p class="typing"><span class="typed">steady </span><mark>h</mark>ands find a rhythm<br>one letter at a time</p>
+          <div class="board">
+            <div class="row"><span>Q</span><span>W</span><span>E</span><span>R</span><span>T</span><span>Y</span><span>U</span><span>I</span><span>O</span><span>P</span></div>
+            <div class="row home"><span>A</span><span>S</span><span>D</span><span>F</span><span>G</span><span class="target">H</span><span>J</span><span>K</span><span>L</span><span>;</span></div>
+            <div class="row bottom"><span>Z</span><span>X</span><span>C</span><span>V</span><span>B</span><span>N</span><span>M</span><span>,</span><span>.</span><span>/</span></div>
+            <div class="space"></div>
+          </div>
+          <div class="hint">Right index finger</div>
+        </div>
+      </figure>
+    </section>
+    <section class="report" aria-labelledby="keys">
+      <div>
+        <p class="overline">New in 1.0.4</p>
+        <h2 id="keys">Which keys need practice?</h2>
+        <p>Press <kbd>⌘ ⇧ S</kbd> and choose <span lang="ru">Клавиши</span> (Keys) to see the last 30 completed sessions for your language and layout. If you type <code>g</code> when the lesson asks for <code>h</code>, the error counts toward <code>h</code>.</p>
+        <p>MacKey waits for 10 attempts before ranking a character. Until then, it shows “Not enough data.” VoiceOver reads the character, counts and result together.</p>
+      </div>
+      <figure class="example">
+        <figcaption>Example results · English, QWERTY</figcaption>
+        <div class="result"><span class="glyph">h</span><span>2 errors in 37 attempts</span><strong>94.6%</strong></div>
+        <div class="result"><span class="glyph">z</span><span>1 error in 3 attempts</span><strong class="low">Not enough data</strong></div>
+      </figure>
+    </section>
+    <div class="features">
+      <section>
+        <h3>Follow the colors</h3>
+        <p>Match each key to the highlighted finger on an ANSI or ISO keyboard. Work through six levels, then try Expert mode without hints.</p>
+      </section>
+      <section>
+        <h3>Bring your own words</h3>
+        <p>Press <kbd>⌘ O</kbd> to paste a passage or open a UTF-8 text file. Save exercises of up to 50,000 characters in your library.</p>
+      </section>
+      <section>
+        <h3>Keep practice local</h3>
+        <p>MacKey saves your library and history on your Mac. Practice offline, review your speed and accuracy, or export your sessions as CSV.</p>
+      </section>
+    </div>
+    <section class="setup" id="install" aria-labelledby="get-started">
+      <div>
+        <p class="overline">Installation</p>
+        <h2 id="get-started">Get started on Mac</h2>
+        <p>The ZIP requires an Apple silicon Mac running macOS 14 Sonoma or later.</p>
+        <p class="note">To build from source, open <code>MacKey.xcodeproj</code> in Xcode 16 or later, select the MacKey scheme and run it on My Mac.</p>
+      </div>
+      <ol>
+        <li><strong>Download and unzip.</strong> Get the arm64 ZIP from the <a href="https://github.com/zel0th/MacKey/releases/tag/v1.0.4">1.0.4 release</a>. You can check its SHA-256 against the <a href="https://github.com/zel0th/MacKey/releases/download/v1.0.4/SHA256SUMS.txt">published checksum</a>. Quit any previous version before moving <code>MacKey.app</code> to Applications.</li>
+        <li><strong>Open MacKey.</strong> This build has an ad hoc signature and no Apple notarization. If macOS cannot verify the developer, follow <a href="https://support.apple.com/en-us/102445">Apple’s first launch guidance</a>. Only use Open Anyway in System Settings → Privacy &amp; Security if you trust the download.</li>
+        <li><strong>Choose your language.</strong> The app starts in Russian. Press <kbd>⌘ ,</kbd> to open Settings and select English under <span lang="ru">Язык</span> (Language). Your Mac’s input source stays the same.</li>
+      </ol>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>MacKey was written entirely with the help of OpenAI Codex.</span>
+    <a href="https://github.com/zel0th/MacKey">View the Swift source on GitHub ↗</a>
+  </footer>
+</body>
+</html>

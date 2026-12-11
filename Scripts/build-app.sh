@@ -12,6 +12,8 @@ trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/MacKey.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -X "$BIN_DIR/MacKey" "$APP/Contents/MacOS/MacKey"
+# SwiftPM leaves local source and build paths in the debug symbols.
+strip -S "$APP/Contents/MacOS/MacKey"
 cp -X "$ROOT/Info.plist" "$APP/Contents/Info.plist"
 cp -X "$ROOT/Design/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$APP"

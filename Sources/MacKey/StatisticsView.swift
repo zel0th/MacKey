@@ -85,30 +85,25 @@ struct StatisticsView: View {
         }
     }
     private var keys: some View {
-        let entries = store.weaknesses.sorted { lhs, rhs in
-            lhs.value.accuracy == rhs.value.accuracy ? lhs.key < rhs.key : lhs.value.accuracy < rhs.value.accuracy
-        }
+        let entries = KeyStatistic.ordered(store.weaknesses)
         let page = PageWindow(itemCount: entries.count, pageSize: 24, requestedIndex: keysPage)
-        return VStack(alignment: .leading, spacing: 16) {
-            Text("Сначала — клавиши, которым нужно внимание").font(.headline)
-            Text("Точность за последние 30 занятий в этой раскладке.").font(.callout).foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Точность по символам за последние 30 занятий в этой раскладке").font(.headline)
+                Text("Ошибки относятся к ожидаемому символу. Сначала показана низкая точность. До \(KeyStatistic.minimumAttempts) попыток — «Мало данных».")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if entries.isEmpty {
                 ContentUnavailableView("Пока нет данных по клавишам", systemImage: "keyboard", description: Text("Они появятся после следующего завершённого урока."))
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 8), spacing: 12) {
-                    ForEach(Array(entries[page.range]), id: \.key) { entry in
-                        VStack(spacing: 5) {
-                            Text(entry.key == " " ? "␣" : entry.key).font(.system(size: 24, design: .monospaced))
-                            Text("\(Int(entry.value.accuracy))%").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity).frame(height: 74)
-                            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(entry.key == " " ? "Пробел" : entry.key), точность \(Int(entry.value.accuracy)) процентов, нажатий \(entry.value.attempts)")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 7) {
+                    ForEach(entries[page.range], id: \.symbol) { entry in
+                        KeyStatisticCard(entry: entry)
                     }
                 }
             }
-            Spacer(minLength: 0)
             pageControls(page, total: entries.count, noun: "Клавиши", selection: $keysPage)
+                .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
     private var sessions: some View {
@@ -149,5 +144,31 @@ struct StatisticsView: View {
             VStack(alignment: .leading, spacing: 3) { Text(value).font(.system(size: 30, weight: .light)).monospacedDigit(); Text(label).font(.caption).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
         }.padding(14).frame(maxWidth: .infinity).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct KeyStatisticCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let entry: KeyStatistic
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: entry.symbol == " " ? "␣" : entry.symbol)
+                .font(.title2.monospaced()).frame(width: 32, height: 32)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.status).font(.callout.weight(.semibold))
+                    .foregroundStyle(entry.hasEnoughData ? MacKeyTheme.panelAccent(colorScheme) : Color.secondary)
+                ViewThatFits(in: .horizontal) {
+                    Text(entry.counts)
+                    Text("\(entry.totals.errors) ош. из \(entry.totals.attempts)")
+                }.font(.caption).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading).frame(height: 45)
+        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.accessibilityLabel)
+        .help(entry.accessibilityLabel)
     }
 }

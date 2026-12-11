@@ -206,6 +206,62 @@ struct SeededRandom: RandomNumberGenerator {
     }
 }
 
+@Suite("Per-symbol statistics") struct KeyStatisticTests {
+    @Test(arguments: ErrorPolicy.allCases)
+    func errorsBelongToExpectedSymbol(policy: ErrorPolicy) {
+        let now = Date(timeIntervalSince1970: 1_000)
+        var engine = TypingEngine(text: "А а", policy: policy)
+        engine.type("х", at: now)
+        if policy == .correction {
+            engine.type("А", at: now) // Ignored until Delete.
+            engine.backspace()
+        }
+        if policy != .flow { engine.type("А", at: now) }
+        engine.type(" ", at: now)
+        engine.type("а", at: now)
+        let record = SessionRecord(date: now, preferences: Preferences(), level: 1, engine: engine)
+        #expect(engine.isComplete)
+        #expect(record.keys["х"] == nil)
+        #expect(record.keys["А"] == KeyPerformance(attempts: policy == .flow ? 1 : 2, errors: 1))
+        #expect(record.keys[" "] == KeyPerformance(attempts: 1))
+        #expect(record.keys["а"] == KeyPerformance(attempts: 1))
+    }
+
+    @Test func smallSamplesComeLastWithoutAccuracyRanking() {
+        let entries = KeyStatistic.ordered([
+            "б": .init(attempts: 1, errors: 1), "а": .init(attempts: 9),
+            "ж": .init(attempts: 10), "ю": .init(attempts: 10, errors: 2),
+            "п": .init(attempts: 20, errors: 4)
+        ])
+        #expect(entries.map(\.symbol) == ["п", "ю", "ж", "а", "б"])
+        #expect(entries.map(\.status) == ["80%", "80%", "100%", "Мало данных", "Мало данных"])
+        #expect(KeyStatistic.ordered([:]).isEmpty)
+    }
+
+    @Test(arguments: [
+        (0, 1, "0 ошибок из 1 попытки"), (1, 2, "1 ошибка из 2 попыток"),
+        (2, 37, "2 ошибки из 37 попыток"), (11, 11, "11 ошибок из 11 попыток"),
+        (14, 21, "14 ошибок из 21 попытки"), (21, 22, "21 ошибка из 22 попыток"),
+        (22, 111, "22 ошибки из 111 попыток")
+    ])
+    func russianCounts(errors: Int, attempts: Int, expected: String) throws {
+        let entry = try #require(KeyStatistic.ordered([" ": .init(attempts: attempts, errors: errors)]).first)
+        #expect(entry.counts == expected)
+        #expect(entry.accessibilityLabel.hasPrefix("Пробел, \(expected), "))
+    }
+
+    @Test func accessibleDescriptionsDistinguishCaseAndPunctuation() {
+        let entries = KeyStatistic.ordered([
+            "Я": .init(attempts: 37, errors: 2), "я": .init(attempts: 1), ",": .init(attempts: 1, errors: 1)
+        ])
+        #expect(entries.map(\.accessibilityLabel) == [
+            "Заглавная Я, 2 ошибки из 37 попыток, точность 94,6%",
+            "Запятая, 1 ошибка из 1 попытки, Мало данных",
+            "Строчная я, 0 ошибок из 1 попытки, Мало данных"
+        ])
+    }
+}
+
 @Suite("Statistics pagination") struct StatisticsPaginationTests {
     @Test(arguments: [0, 1, 8, 9, 24, 25, 65, 5_000], [8, 24])
     func pagesCoverEveryItemExactlyOnce(count: Int, size: Int) {

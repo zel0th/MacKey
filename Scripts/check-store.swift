@@ -55,6 +55,26 @@ import Foundation
         let restored = TrainingStore()
         precondition(restored.saved.history.count == historyCount + 1)
         precondition(restored.saved.customTexts.count == savedCount + 1)
+        // The report uses the same last 30 lessons as practice, filtered by
+        // language and layout before taking the suffix. Never discard rare keys.
+        var sample = restored.saved.history.last!
+        sample.keys = ["а": KeyPerformance(attempts: 1, errors: 1)]
+        restored.saved.history = Array(repeating: sample, count: 29)
+        sample.keys = ["а": KeyPerformance(attempts: 8, errors: 2), "я": KeyPerformance(attempts: 1)]
+        restored.saved.history.append(sample)
+        sample.keys = ["а": KeyPerformance(attempts: 100)]
+        restored.saved.history.insert(sample, at: 0)
+        sample.layoutID = KeyboardLayout.russianMacSystemID
+        restored.saved.history.append(sample)
+        sample.layoutID = restored.preferences.layoutID
+        sample.language = .en
+        restored.saved.history.append(sample)
+        let totals = restored.weaknesses
+        precondition(totals["а"] == KeyPerformance(attempts: 37, errors: 31))
+        precondition(totals["я"] == KeyPerformance(attempts: 1))
+        let report = KeyStatistic.ordered(totals)
+        precondition(report.map(\.symbol) == ["а", "я"] && !report[1].hasEnoughData)
+        precondition(restored.weaknesses == totals)
         let state = base.appending(path: "state.json")
         try Data("invalid data".utf8).write(to: state)
         let corrupt = TrainingStore(); corrupt.persist(); _ = await corrupt.flushPersistence()
