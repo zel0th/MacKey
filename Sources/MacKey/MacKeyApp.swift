@@ -95,6 +95,15 @@ struct MainView: View {
         }
         .onChange(of: scenePhase) { if scenePhase != .active { store.pause() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.pause() }
+        .task(id: store.timerRunning) {
+            // No repeating task at all in ordinary, paused or finished lessons.
+            guard store.timerRunning else { return }
+            while !Task.isCancelled && store.timerRunning {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                guard !Task.isCancelled else { return }
+                store.tick()
+            }
+        }
         .alert("MacKey", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("Понятно") { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }
@@ -107,7 +116,7 @@ struct MainView: View {
                 HStack(spacing: 8) {
                     Text(store.preferences.language.title)
                     Text("/").foregroundStyle(.tertiary)
-                    Text(store.preferences.mode == .custom ? "Свой текст" : store.preferences.mode == .expert ? "Эксперт" : "Урок \(store.level) из 6")
+                    Text(store.preferences.mode == .custom ? "Свой текст" : store.preferences.focus != .adaptive ? store.preferences.focus.title : store.preferences.mode == .expert ? "Эксперт" : "Урок \(store.level) из 6")
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                 }.font(.system(size: 12)).foregroundStyle(.secondary)
             }.buttonStyle(.plain).help("Выбрать язык и урок")
@@ -134,7 +143,7 @@ struct MainView: View {
                     Text(store.engine.isComplete ? "Урок завершён" : store.paused ? "Пауза" : store.engine.startedAt == nil ? "Начните печатать" : "Сохраняйте спокойный ритм")
                 }
                 Spacer()
-                Text(store.preferences.mode == .custom ? "Свой текст" : store.preferences.mode == .expert ? "Без подсказок" : store.preferences.language.letters(level: store.level).map(String.init).joined(separator: "  "))
+                Text(store.preferences.mode == .custom ? "Свой текст" : store.preferences.focus != .adaptive ? store.preferences.focus.title : store.preferences.mode == .expert ? "Без подсказок" : store.preferences.language.letters(level: store.level).map(String.init).joined(separator: "  "))
                     .lineLimit(1).truncationMode(.tail)
             }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             ZStack {
@@ -144,13 +153,27 @@ struct MainView: View {
                     Button { store.resume() } label: { Label("Продолжить тренировку", systemImage: "play.fill").padding(.horizontal, 8).padding(.vertical, 4) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
             }.frame(height: TranscriptView.height(for: Double(store.preferences.fontSize)))
-            ProgressView(value: store.engine.progress).tint(store.engine.isComplete ? .green : MacKeyTheme.accent).scaleEffect(x: 1, y: 0.5)
+            if let limit = store.engine.durationLimit {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 12) {
+                        ProgressView(value: store.engine.isComplete ? 1 : store.engine.progress(at: context.date))
+                            .tint(store.engine.isComplete ? .green : MacKeyTheme.accent).scaleEffect(x: 1, y: 0.5)
+                        let seconds = Int(ceil(max(0, limit - store.engine.elapsed(at: context.date))))
+                        Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
+                            .font(.caption.monospacedDigit())
+                            .accessibilityLabel("Осталось \(seconds) секунд")
+                    }
+                }
+            } else {
+                ProgressView(value: store.engine.progress).tint(store.engine.isComplete ? .green : MacKeyTheme.accent).scaleEffect(x: 1, y: 0.5)
+            }
             HStack {
                 if store.engine.pendingMistake != nil { Label("Нажмите Delete, чтобы исправить ошибку", systemImage: "delete.left").foregroundStyle(.red) }
                 else if store.engine.isComplete { Text(store.promotion ?? "Готово. Нажмите Return для следующего урока.").foregroundStyle(.green) }
                 else { Text(store.hintDescription).foregroundStyle(.secondary) }
                 Spacer()
-                Text("\(store.engine.cursor) / \(store.engine.characters.count)").monospacedDigit().foregroundStyle(.tertiary)
+                Text(store.engine.durationLimit == nil ? "\(store.engine.cursor) / \(store.engine.characters.count)" : "\(store.engine.correctCount) верно")
+                    .monospacedDigit().foregroundStyle(.tertiary)
             }.font(.system(size: 11)).frame(height: 16)
         }
     }

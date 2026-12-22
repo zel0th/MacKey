@@ -17,7 +17,7 @@ struct TranscriptView: View {
             var part = AttributedString(String(engine.characters[index]))
             if index < engine.cursor {
                 part.foregroundColor = engine.accepted[index] ? Color.secondary.opacity(0.6) : Color.red
-            } else if index == engine.cursor {
+            } else if index == engine.cursor && !engine.isComplete {
                 part.foregroundColor = Color.black.opacity(0.9)
                 part.backgroundColor = engine.pendingMistake == nil ? MacKeyTheme.accent : Color.red.opacity(0.8)
             } else { part.foregroundColor = .primary.opacity(0.9) }

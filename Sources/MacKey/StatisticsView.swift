@@ -11,7 +11,15 @@ struct StatisticsView: View {
     @ViewState<Section> private var section = .overview
     @ViewState<Int> private var historyPage = 0
     @ViewState<Int> private var keysPage = 0
-    private enum Section: String, CaseIterable { case overview = "Обзор", keys = "Клавиши", history = "История" }
+    @ViewState<Int> private var pairsPage = 0
+    @ViewState<PairMetric> private var pairMetric = .errors
+    private enum PairMetric: String, CaseIterable { case errors = "Точность", speed = "Скорость" }
+    private struct PairEntry: Identifiable {
+        let pair: String
+        let performance: CombinationPerformance
+        var id: String { pair }
+    }
+    private enum Section: String, CaseIterable { case overview = "Обзор", keys = "Клавиши", pairs = "Сочетания", history = "История" }
     private var history: [SessionRecord] { store.history }
     private var speedUnit: String { store.preferences.wordsPerMinute ? "слов/мин" : "сим/мин" }
     private func speed(_ cpm: Double) -> Double { cpm / (store.preferences.wordsPerMinute ? 5 : 1) }
@@ -30,6 +38,7 @@ struct StatisticsView: View {
                     switch section {
                     case .overview: overview
                     case .keys: keys
+                    case .pairs: pairs
                     case .history: sessions
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(24)
@@ -50,7 +59,7 @@ struct StatisticsView: View {
                         metric("scope", "\(Int(session.accuracy))%", "точность")
                     }
                     Text("\(session.characters) верных символов · \(session.errors) ошибок · \(Int(session.duration)) секунд")
-                    Text("\(session.mode.title)\(session.mode == .custom ? "" : " · Урок \(session.level)")\(session.capitals ? " · Заглавные" : "")\(session.numbers ? " · Числа" : "")\(session.punctuation ? " · Пунктуация" : "")")
+                    Text("\(session.mode.title)\(session.mode == .custom ? "" : " · Урок \(session.level)")\(session.focus != .adaptive ? " · \(session.focus.title)" : "")\(session.exerciseDuration != .words ? " · \(session.exerciseDuration.title)" : "")\(session.focus == .adaptive && session.capitals ? " · Заглавные" : "")\(session.focus == .adaptive && session.numbers ? " · Числа" : "")\(session.focus == .adaptive && session.punctuation ? " · Пунктуация" : "")")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(24)
                 Button("Готово") { selected = nil }.keyboardShortcut(.defaultAction)
@@ -67,7 +76,7 @@ struct StatisticsView: View {
             }
             HStack(spacing: 10) {
                 ForEach(1...6, id: \.self) { level in
-                    let sessions = history.filter { $0.level == level && $0.mode != .custom && $0.mode != .expert }
+                    let sessions = history.filter { $0.level == level && $0.mode != .custom && $0.mode != .expert && $0.focus == .adaptive }
                     let stars = sessions.map(\.stars).max() ?? 0
                     VStack(spacing: 6) {
                         Text("Урок \(level)").font(.callout)
@@ -106,6 +115,71 @@ struct StatisticsView: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
+    private var pairs: some View {
+        let metric = pairMetric
+        let entries = store.combinationWeaknesses.sorted { a, b in
+            let aValue = pairValue(a.value, metric: metric)
+            let bValue = pairValue(b.value, metric: metric)
+            if let aValue, let bValue, aValue != bValue {
+                return metric == .errors ? aValue < bValue : aValue > bValue
+            }
+            if (aValue != nil) != (bValue != nil) { return aValue != nil }
+            return a.key < b.key
+        }
+        let page = PageWindow(itemCount: entries.count, pageSize: 16, requestedIndex: pairsPage)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Карта сочетаний за последние 30 занятий").font(.headline)
+                Spacer()
+                Picker("Показатель", selection: $pairMetric) {
+                    ForEach(PairMetric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                  .onChange(of: pairMetric) { pairsPage = 0 }
+            }
+            Text(metric == .errors
+                 ? "Ошибки на втором символе после правильного первого. Чем насыщеннее цвет, тем ниже точность."
+                 : "Среднее время между двумя правильными символами, без пауз. Чем насыщеннее цвет, тем медленнее переход.")
+                .font(.callout).foregroundStyle(.secondary)
+            Text("До 5 попыток или 5 измерений скорости — «Мало данных».")
+                .font(.caption).foregroundStyle(.secondary)
+            if entries.isEmpty {
+                ContentUnavailableView("Пока нет данных по сочетаниям", systemImage: "keyboard",
+                                       description: Text("Они появятся после завершения новых уроков. Старые результаты сохранены."))
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    ForEach(entries[page.range].map { PairEntry(pair: $0.key, performance: $0.value) }) { entry in
+                        pairCard(entry.pair, performance: entry.performance, metric: metric)
+                    }
+                }
+            }
+            pageControls(page, total: entries.count, noun: "Сочетания", selection: $pairsPage)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+    private func pairValue(_ performance: CombinationPerformance, metric: PairMetric) -> Double? {
+        switch metric {
+        case .errors: return performance.attempts >= 5 ? performance.accuracy : nil
+        case .speed: return performance.timingSamples >= 5 ? performance.averageSeconds : nil
+        }
+    }
+    private func pairCard(_ pair: String, performance: CombinationPerformance, metric: PairMetric) -> some View {
+        let value = pairValue(performance, metric: metric)
+        let title = value.map { metric == .errors ? String(format: "%.0f%%", $0) : "\(Int(min(999999, $0 * 1000))) мс" } ?? "Мало данных"
+        let intensity = value.map { metric == .errors ? (100 - $0) / 100 : min(1, $0 / 2) } ?? 0
+        let count = metric == .errors ? "\(performance.errors) ош. из \(performance.attempts)" : "\(performance.timingSamples) изм."
+        return HStack(spacing: 8) {
+            Text(verbatim: pair).font(.title2.monospaced()).frame(minWidth: 38, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.semibold)).monospacedDigit()
+                Text(count).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 8).frame(height: 53)
+            .background(MacKeyTheme.panelAccent(colorScheme).opacity(value == nil ? 0.04 : 0.08 + 0.24 * intensity),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(pair), \(title), \(count)")
+    }
     private var sessions: some View {
         let entries = Array(history.reversed())
         let page = PageWindow(itemCount: entries.count, pageSize: 8, requestedIndex: historyPage)
@@ -115,7 +189,7 @@ struct StatisticsView: View {
                 Button { selected = session } label: {
                     HStack(spacing: 12) {
                         Text(session.date.formatted(date: .abbreviated, time: .shortened)).frame(width: 185, alignment: .leading)
-                        Text(session.mode == .custom ? "Свой текст" : session.mode == .expert ? "Эксперт" : "Урок \(session.level)").frame(width: 100, alignment: .leading)
+                        Text(session.mode == .custom ? "Свой текст" : session.focus != .adaptive ? session.focus.title : session.mode == .expert ? "Эксперт" : "Урок \(session.level)").lineLimit(1).frame(width: 130, alignment: .leading)
                         Spacer(minLength: 0)
                         Text("\(Int(speed(session.cpm))) \(speedUnit)").frame(width: 105, alignment: .trailing)
                         Text("\(Int(session.accuracy))%").frame(width: 55, alignment: .trailing)

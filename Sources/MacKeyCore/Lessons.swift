@@ -41,19 +41,36 @@ public enum PracticeLanguage: String, CaseIterable, Codable, Identifiable, Senda
     }
 }
 public enum LessonGenerator {
-    public static func generate(preferences p: Preferences, level: Int, weaknesses: [String: KeyPerformance], supported: Set<Character>? = nil) -> String {
+    public static func generate(preferences p: Preferences, level: Int, weaknesses: [String: KeyPerformance], combinations: [String: CombinationPerformance] = [:], supported: Set<Character>? = nil) -> String {
         var rng = SystemRandomNumberGenerator()
-        return generate(preferences: p, level: level, weaknesses: weaknesses, supported: supported, using: &rng)
+        return generate(preferences: p, level: level, weaknesses: weaknesses, combinations: combinations, supported: supported, using: &rng)
     }
-    public static func generate<R: RandomNumberGenerator>(preferences p: Preferences, level: Int, weaknesses: [String: KeyPerformance], supported: Set<Character>? = nil, using rng: inout R) -> String {
+    public static func generate<R: RandomNumberGenerator>(preferences p: Preferences, level: Int, weaknesses: [String: KeyPerformance], combinations: [String: CombinationPerformance] = [:], supported: Set<Character>? = nil, using rng: inout R) -> String {
         let alphabet = Set(p.language.letters(level: p.mode == .expert ? 6 : level))
         let allowed = supported.map { alphabet.intersection($0) } ?? alphabet
         let words = p.language.words.filter { word in word.allSatisfy { allowed.contains($0) } }
         let fallback = allowed.sorted().map(String.init)
-        let pool = words.isEmpty ? fallback : words
+        let pool: [String]
+        if p.focus == .pairs {
+            let observed = combinations.keys.filter { $0.count == 2 && $0.allSatisfy(allowed.contains) }.sorted()
+            let fromWords = Set(words.flatMap { word -> [String] in
+                let chars = Array(word)
+                return zip(chars, chars.dropFirst()).map { String($0.0) + String($0.1) }
+            })
+            let drills = Set(observed).union(fromWords).sorted()
+            pool = drills.isEmpty ? allowed.sorted().flatMap { first in
+                allowed.sorted().map { String(first) + String($0) }
+            } : drills
+        } else {
+            pool = words.isEmpty ? fallback : words
+        }
         guard !pool.isEmpty else { return "" }
         let weights = pool.map { word in
-            1.0 + word.reduce(0.0) { total, character in
+            let characters = Array(word)
+            let pairWeight = zip(characters, characters.dropFirst()).reduce(0.0) { total, pair in
+                total + combinations[String(pair.0) + String(pair.1), default: CombinationPerformance()].weakness
+            }
+            return 1.0 + pairWeight * (p.focus == .pairs ? 4 : 1) + word.reduce(0.0) { total, character in
                 let stats = weaknesses[String(character), default: KeyPerformance()]
                 return total + min(4, Double(stats.errors) / Double(max(1, stats.attempts)) * 6)
             }
@@ -64,12 +81,15 @@ public enum LessonGenerator {
             var needle = Double.random(in: 0..<total, using: &rng)
             var selected = pool[0]
             for (word, weight) in zip(pool, weights) { needle -= weight; if needle < 0 { selected = word; break } }
-            if p.capitals && index % 5 == 0 {
+            if p.focus != .pairs && p.capitals && index % 5 == 0 {
                 let capital = selected.prefix(1).uppercased(with: Locale(identifier: p.language.rawValue)) + selected.dropFirst()
                 if supported == nil || capital.allSatisfy({ supported!.contains($0) }) { selected = capital }
             }
-            if p.numbers && index % 7 == 6 { selected = String(Int.random(in: 10...999, using: &rng)) }
-            if p.punctuation && index % 4 == 3 {
+            if p.focus != .pairs && p.numbers && index % 7 == 6 {
+                let number = String(Int.random(in: 10...999, using: &rng))
+                if supported == nil || number.allSatisfy({ supported!.contains($0) }) { selected = number }
+            }
+            if p.focus != .pairs && p.punctuation && index % 4 == 3 {
                 let symbols: [Character] = [",", ".", "!", "?", ":", ";", "-"]
                 let available = symbols.filter { supported == nil || supported!.contains($0) }
                 if let symbol = available.randomElement(using: &rng) { selected.append(symbol) }
@@ -77,5 +97,54 @@ public enum LessonGenerator {
             result.append(selected)
         }
         return result.joined(separator: " ")
+    }
+
+    /// Unique one-character outputs requiring the requested modifier under the
+    /// selected layout. A space is an ordinary separator, not a modifier target.
+    public static func modifierCharacters(for focus: PracticeFocus, layout: KeyboardLayout) -> [Character] {
+        guard focus == .shift || focus == .option else { return [] }
+        return layout.supported.filter { character in
+            guard let hint = layout.hint(for: character), character != " ",
+                  !character.unicodeScalars.contains(where: {
+                      CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+                  }),
+                  character.unicodeScalars.contains(where: { !CharacterSet.nonBaseCharacters.contains($0) }),
+                  TypingEngine.normalize(String(character)) == String(character) else { return false }
+            return focus == .shift ? hint.shift && !hint.option : hint.option
+        }.sorted()
+    }
+
+    public static func generateModifierDrill(preferences: Preferences, layout: KeyboardLayout, weaknesses: [String: KeyPerformance]) -> String {
+        var rng = SystemRandomNumberGenerator()
+        return generateModifierDrill(preferences: preferences, layout: layout, weaknesses: weaknesses, using: &rng)
+    }
+
+    public static func generateModifierDrill<R: RandomNumberGenerator>(preferences: Preferences, layout: KeyboardLayout,
+                                                                       weaknesses: [String: KeyPerformance], using rng: inout R) -> String {
+        let pool = modifierCharacters(for: preferences.focus, layout: layout)
+        let supported = layout.supported
+        guard !pool.isEmpty else { return "" }
+        let weights = pool.map { character -> Double in
+            let stats = weaknesses[String(character), default: KeyPerformance()]
+            return 1 + min(4, Double(stats.errors) / Double(max(1, stats.attempts)) * 6)
+        }
+        let total = weights.reduce(0, +)
+        let count = min(100, max(5, preferences.wordCount))
+        func select() -> String {
+            var needle = Double.random(in: 0..<total, using: &rng)
+            for (character, weight) in zip(pool, weights) {
+                needle -= weight
+                if needle < 0 { return String(character) }
+            }
+            return String(pool.last!)
+        }
+        return (0..<count).map { _ -> String in
+            let first = select(), second = select()
+            let pair = first + second
+            // Some Unicode graphemes (e.g. regional indicators) merge on
+            // concatenation. Keep a separator when the pair isn't typeable.
+            return pair.count == 2 && pair.allSatisfy(supported.contains) &&
+                TypingEngine.normalize(pair) == pair ? pair : first + " " + second
+        }.joined(separator: " ")
     }
 }

@@ -22,6 +22,20 @@ public enum Appearance: String, Codable, CaseIterable, Sendable {
     case dark, light, system
     public var title: String { switch self { case .dark: "Тёмная"; case .light: "Светлая"; case .system: "Системная" } }
 }
+public enum PracticeFocus: String, Codable, CaseIterable, Sendable {
+    case adaptive, pairs, shift, option
+    public var title: String { switch self {
+    case .adaptive: "Обычная тренировка"
+    case .pairs: "Сочетания символов"
+    case .shift: "Shift"
+    case .option: "Option / Option + Shift"
+    } }
+}
+public enum PracticeDuration: Int, Codable, CaseIterable, Sendable {
+    case words = 0, five = 5, ten = 10, fifteen = 15
+    public var title: String { self == .words ? "По числу слов" : "\(rawValue) мин" }
+    public var seconds: TimeInterval? { self == .words ? nil : Double(rawValue * 60) }
+}
 public struct Preferences: Codable, Equatable, Sendable {
     public var language: PracticeLanguage = .ru
     public var layoutID = KeyboardLayout.russianMacSystemID
@@ -40,6 +54,11 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var errorPolicy: ErrorPolicy = .retry
     public var wordCount = 24
     public var fontSize = 40
+    // Optional additions keep state.json version 1 readable in both directions.
+    public var practiceFocus: PracticeFocus?
+    public var practiceDuration: PracticeDuration?
+    public var focus: PracticeFocus { practiceFocus ?? .adaptive }
+    public var exerciseDuration: PracticeDuration { practiceDuration ?? .words }
     public init() {}
 }
 public struct KeyPerformance: Codable, Equatable, Sendable {
@@ -47,6 +66,32 @@ public struct KeyPerformance: Codable, Equatable, Sendable {
     public var errors = 0
     public var accuracy: Double { attempts == 0 ? 100 : 100 * Double(attempts - errors) / Double(attempts) }
     public init(attempts: Int = 0, errors: Int = 0) { self.attempts = attempts; self.errors = errors }
+}
+/// Counts attempts at the second symbol after a correctly accepted first symbol.
+public struct CombinationPerformance: Codable, Equatable, Sendable {
+    public var attempts = 0
+    public var errors = 0
+    public var timingSamples = 0
+    public var totalSeconds: TimeInterval = 0
+    public var accuracy: Double { attempts == 0 ? 100 : 100 * Double(attempts - errors) / Double(attempts) }
+    public var averageSeconds: TimeInterval? {
+        timingSamples > 0 ? totalSeconds / Double(timingSamples) : nil
+    }
+    public init(attempts: Int = 0, errors: Int = 0, timingSamples: Int = 0, totalSeconds: TimeInterval = 0) {
+        self.attempts = attempts; self.errors = errors
+        self.timingSamples = timingSamples; self.totalSeconds = totalSeconds
+    }
+    public mutating func merge(_ other: Self) {
+        attempts += other.attempts; errors += other.errors
+        timingSamples += other.timingSamples; totalSeconds += other.totalSeconds
+    }
+    public var weakness: Double {
+        // Small samples are downweighted. Both error rate and slow transitions matter.
+        let reliability = min(1, Double(attempts) / 5)
+        let errorRate = Double(errors) / Double(max(1, attempts))
+        let latency = timingSamples >= 3 ? min(2, averageSeconds ?? 0) : 0
+        return reliability * (min(4, errorRate * 6) + latency)
+    }
 }
 public struct SessionRecord: Codable, Identifiable, Sendable {
     public var id: UUID
@@ -64,6 +109,11 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
     public var characters: Int
     public var duration: TimeInterval
     public var keys: [String: KeyPerformance]
+    public var combinations: [String: CombinationPerformance]?
+    public var practiceFocus: PracticeFocus?
+    public var practiceDuration: PracticeDuration?
+    public var focus: PracticeFocus { practiceFocus ?? .adaptive }
+    public var exerciseDuration: PracticeDuration { practiceDuration ?? .words }
     public var stars: Int { accuracy >= 98 && cpm >= 180 ? 3 : accuracy >= 95 && cpm >= 100 ? 2 : accuracy >= 90 ? 1 : 0 }
     public init(date: Date, preferences: Preferences, level: Int, engine: TypingEngine) {
         id = UUID(); self.date = date; language = preferences.language; layoutID = preferences.layoutID
@@ -71,6 +121,9 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
         numbers = preferences.numbers; punctuation = preferences.punctuation
         cpm = engine.cpm(at: date); accuracy = engine.accuracy; errors = engine.errors
         characters = engine.correctCount; duration = engine.elapsed(at: date); keys = engine.keyPerformance
+        combinations = engine.combinationPerformance
+        practiceFocus = preferences.mode == .custom ? nil : preferences.practiceFocus
+        practiceDuration = preferences.mode == .custom ? nil : preferences.practiceDuration
     }
 }
 public struct SavedState: Codable, Sendable {
@@ -90,10 +143,10 @@ public struct CustomText: Codable, Identifiable, Equatable, Sendable {
 public enum Progression {
     public static func nextLevel(current: Int, recent: [SessionRecord]) -> Int {
         let current = min(6, max(1, current))
-        guard let last = recent.last, last.mode == .automatic, last.level == current else { return current }
+        guard let last = recent.last, last.mode == .automatic, last.focus == .adaptive, last.level == current else { return current }
         if last.accuracy < 85 { return max(1, current - 1) }
         let pair = recent.suffix(2)
-        if pair.count == 2 && pair.allSatisfy({ $0.mode == .automatic && $0.level == current && $0.accuracy >= 96 && $0.cpm >= 100 }) {
+        if pair.count == 2 && pair.allSatisfy({ $0.mode == .automatic && $0.focus == .adaptive && $0.level == current && $0.accuracy >= 96 && $0.cpm >= 100 }) {
             return min(6, current + 1)
         }
         return current

@@ -25,10 +25,34 @@ struct TrainingSettingsView: View {
                     if store.preferences.mode == .automatic {
                         Text("Урок \(store.level) из 6. Два занятия с точностью от 96% и скоростью от 100 сим/мин открывают следующий уровень.").font(.caption).foregroundStyle(.secondary)
                     }
-                    Toggle("Заглавные буквы", isOn: binding(\.capitals))
-                    Toggle("Числа", isOn: binding(\.numbers))
-                    Toggle("Пунктуация", isOn: binding(\.punctuation))
-                    Picker("Длина урока", selection: binding(\.wordCount)) { ForEach([12,24,40,60], id: \.self) { Text("\($0) слов").tag($0) } }
+                    if store.preferences.mode != .custom {
+                        Picker("Упражнение", selection: Binding(get: { store.preferences.focus },
+                                                                set: { value in store.update { $0.practiceFocus = value } })) {
+                            ForEach(PracticeFocus.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        if store.preferences.focus == .pairs {
+                            Text("Чаще повторяются сочетания, в которых были ошибки или медленный переход.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if store.preferences.focus == .shift || store.preferences.focus == .option {
+                            Text("Используются символы выбранной раскладки. Для Option нужна раскладка с доступным слоем Option.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if store.preferences.focus == .adaptive {
+                            Toggle("Заглавные буквы", isOn: binding(\.capitals))
+                            Toggle("Числа", isOn: binding(\.numbers))
+                            Toggle("Пунктуация", isOn: binding(\.punctuation))
+                        }
+                        Picker("Продолжительность", selection: Binding(get: { store.preferences.exerciseDuration },
+                                                                       set: { value in store.update { $0.practiceDuration = value } })) {
+                            ForEach(PracticeDuration.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        if store.preferences.exerciseDuration == .words {
+                            Picker("Длина урока", selection: binding(\.wordCount)) { ForEach([12,24,40,60], id: \.self) { Text(store.preferences.focus == .adaptive ? "\($0) слов" : "\($0) сочетаний").tag($0) } }
+                        } else {
+                            Text("Отсчёт начинается с первого нажатия. Паузы и время вне активного окна не учитываются.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Section("Язык и клавиатура") {
                     Picker("Язык", selection: binding(\.language)) { ForEach(PracticeLanguage.allCases) { Text($0.title).tag($0) } }

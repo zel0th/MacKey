@@ -59,10 +59,13 @@ import Foundation
         // language and layout before taking the suffix. Never discard rare keys.
         var sample = restored.saved.history.last!
         sample.keys = ["а": KeyPerformance(attempts: 1, errors: 1)]
+        sample.combinations = ["он": .init(attempts: 1, errors: 1)]
         restored.saved.history = Array(repeating: sample, count: 29)
         sample.keys = ["а": KeyPerformance(attempts: 8, errors: 2), "я": KeyPerformance(attempts: 1)]
+        sample.combinations = ["он": .init(attempts: 8, errors: 2, timingSamples: 6, totalSeconds: 3)]
         restored.saved.history.append(sample)
         sample.keys = ["а": KeyPerformance(attempts: 100)]
+        sample.combinations = ["он": .init(attempts: 100)]
         restored.saved.history.insert(sample, at: 0)
         sample.layoutID = KeyboardLayout.russianMacSystemID
         restored.saved.history.append(sample)
@@ -75,6 +78,32 @@ import Foundation
         let report = KeyStatistic.ordered(totals)
         precondition(report.map(\.symbol) == ["а", "я"] && !report[1].hasEnoughData)
         precondition(restored.weaknesses == totals)
+        precondition(restored.combinationWeaknesses["он"] == CombinationPerformance(attempts: 37, errors: 31, timingSamples: 6, totalSeconds: 3))
+
+        restored.update { $0.language = .en; $0.mode = .manual; $0.sound = false }
+        restored.update { $0.layoutID = KeyboardLayout.english.id; $0.practiceFocus = .option }
+        precondition(restored.preferences.focus == .adaptive && restored.errorMessage != nil)
+        restored.update { $0.practiceFocus = .shift }
+        // A capital produced using Caps Lock is not a Shift exercise success.
+        restored.engine = TypingEngine(text: "A")
+        restored.receive(code: 0, shift: false, caps: true, option: false)
+        precondition(restored.engine.errors == 1 && restored.engine.cursor == 0)
+        restored.receive(code: 0, shift: true, caps: false, option: false)
+        precondition(restored.engine.isComplete && restored.engine.correctCount == 1)
+        restored.update { $0.practiceFocus = .pairs; $0.practiceDuration = .five }
+        let timedCount = restored.saved.history.count
+        let started = Date(timeIntervalSince1970: 1_000)
+        restored.engine.type(restored.engine.expected!, at: started)
+        precondition(restored.timerRunning)
+        restored.tick(at: started.addingTimeInterval(300))
+        restored.tick(at: started.addingTimeInterval(301))
+        precondition(restored.engine.isComplete && !restored.timerRunning)
+        precondition(restored.saved.history.count == timedCount + 1)
+        precondition(restored.saved.history.last?.duration == 300)
+        precondition(restored.saved.history.last?.exerciseDuration == .five)
+        restored.addText(title: "Untimed own text", text: "hello")
+        precondition(restored.engine.durationLimit == nil)
+        let timedSaveError = await restored.flushPersistence(); precondition(timedSaveError == nil)
         let state = base.appending(path: "state.json")
         try Data("invalid data".utf8).write(to: state)
         let corrupt = TrainingStore(); corrupt.persist(); _ = await corrupt.flushPersistence()

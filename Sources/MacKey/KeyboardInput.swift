@@ -17,7 +17,7 @@ struct KeyboardInput: NSViewRepresentable {
                 let consumed = MainActor.assumeIsolated {
                     guard let self, self.window?.isKeyWindow == true, self.window?.attachedSheet == nil, self.store.panel == nil else { return false }
                     // Shortcuts and text fields keep normal macOS behavior.
-                    if event.modifierFlags.contains(.command) { return false }
+                    if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) { return false }
                     if self.window?.firstResponder is NSTextView { return false }
                     let flags = event.modifierFlags
                     self.store.shift = flags.contains(.shift); self.store.capsLock = flags.contains(.capsLock); self.store.option = flags.contains(.option)

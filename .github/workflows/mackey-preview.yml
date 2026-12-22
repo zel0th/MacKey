@@ -1,0 +1,57 @@
+name: MacKey 1.1.0 native preview
+on:
+  push:
+    branches: [codex/adaptive-practice]
+permissions:
+  contents: read
+
+concurrency:
+  group: mackey-adaptive-preview
+  cancel-in-progress: false
+
+jobs:
+  native-preview:
+    if: github.repository == 'zel0th/MacKey' && github.ref == 'refs/heads/codex/adaptive-practice'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Confirm GitHub-hosted Apple Silicon runner
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test training engine and pagination
+        run: swift test --parallel
+      - name: Check macOS layouts and saved preferences
+        run: |
+          bash Scripts/check-layouts.sh
+          bash Scripts/check-store.sh
+      - name: Build the native Xcode project
+        run: xcodebuild -project MacKey.xcodeproj -scheme MacKey -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Package test build (no release)
+        run: |
+          set -euo pipefail
+          bash Scripts/build-app.sh
+          codesign --verify --deep --strict build/MacKey.app
+          test "$(file -b build/MacKey.app/Contents/MacOS/MacKey | grep -c arm64)" -ge 1
+          cd build/releases
+          test -f MacKey-1.1.0-macOS-arm64.zip
+          shasum -a 256 -c SHA256SUMS.txt
+          unzip -t MacKey-1.1.0-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MacKey-1.1.0-preview-arm64
+          path: |
+            build/releases/MacKey-1.1.0-macOS-arm64.zip
+            build/releases/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

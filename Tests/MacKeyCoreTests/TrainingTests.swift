@@ -394,3 +394,128 @@ private final class WriteProbe: @unchecked Sendable {
         #expect(try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: url)).preferences.fontSize == 48)
     }
 }
+
+@Suite("Adaptive combinations and timed lessons") struct PracticeTests {
+    let start = Date(timeIntervalSince1970: 1000)
+
+    @Test(arguments: ErrorPolicy.allCases)
+    func combinationsAttributeErrorsToSecondExpectedSymbol(policy: ErrorPolicy) {
+        var engine = TypingEngine(text: "аб вг", policy: policy)
+        engine.type("а", at: start)
+        engine.type("х", at: start.addingTimeInterval(0.25))
+        if policy == .correction { engine.type("б", at: start.addingTimeInterval(0.3)); engine.backspace() }
+        if policy != .flow { engine.type("б", at: start.addingTimeInterval(0.5)) }
+        engine.type(" ", at: start.addingTimeInterval(0.75))
+        engine.type("в", at: start.addingTimeInterval(1))
+        engine.pause(at: start.addingTimeInterval(1.25))
+        engine.resume(at: start.addingTimeInterval(20.25))
+        engine.type("г", at: start.addingTimeInterval(20.5))
+        #expect(engine.combinationPerformance["аб"]?.attempts == (policy == .flow ? 1 : 2))
+        #expect(engine.combinationPerformance["аб"]?.errors == 1)
+        #expect(engine.combinationPerformance["аб"]?.timingSamples == (policy == .flow ? 0 : 1))
+        #expect(engine.combinationPerformance["вг"]?.averageSeconds == 0.5)
+        #expect(Set(engine.combinationPerformance.keys) == Set(["аб", "вг"]))
+    }
+
+    @Test func correctingWithBackspaceDoesNotAttributeStaleTiming() {
+        var engine = TypingEngine(text: "abc")
+        engine.type("a", at: start); engine.type("b", at: start.addingTimeInterval(1))
+        engine.backspace()
+        engine.type("b", at: start.addingTimeInterval(2)); engine.type("c", at: start.addingTimeInterval(3))
+        #expect(engine.correctCount == 3)
+        #expect(engine.combinationPerformance["ab"]?.attempts == 2)
+        #expect(engine.combinationPerformance["ab"]?.timingSamples == 1)
+        #expect(engine.combinationPerformance["bc"]?.averageSeconds == 1)
+    }
+
+    @Test(arguments: [PracticeDuration.five, .ten, .fifteen])
+    func timedLessonCountsOnlyUnpausedTimeAndFreezesAtDeadline(duration: PracticeDuration) throws {
+        let limit = try #require(duration.seconds)
+        var engine = TypingEngine(text: "ab", durationLimit: limit)
+        #expect(!engine.finishIfTimeExpired(at: start))
+        engine.type("a", at: start)
+        engine.appendLesson(" cd ")
+        #expect(String(engine.characters) == "ab cd")
+        engine.pause(at: start.addingTimeInterval(10))
+        #expect(!engine.finishIfTimeExpired(at: start.addingTimeInterval(limit + 20)))
+        engine.resume(at: start.addingTimeInterval(40))
+        let deadline = start.addingTimeInterval(limit + 30)
+        #expect(!engine.finishIfTimeExpired(at: deadline.addingTimeInterval(-1)))
+        #expect(engine.finishIfTimeExpired(at: deadline.addingTimeInterval(20)))
+        #expect(engine.isComplete && engine.expected == nil)
+        #expect(engine.finishedAt == deadline)
+        #expect(engine.elapsed(at: deadline.addingTimeInterval(30)) == limit)
+        #expect(engine.correctCount == 1 && engine.attempts == 1)
+        #expect(!engine.type("b", at: deadline.addingTimeInterval(40)))
+        #expect(engine.progress(at: deadline) == 1)
+    }
+
+    @Test func deadlineRejectsLateInputAndFinishesEvenDuringCorrection() {
+        var engine = TypingEngine(text: "abc", policy: .correction, durationLimit: 5)
+        engine.type("x", at: start)
+        #expect(engine.pendingMistake != nil)
+        #expect(!engine.type("a", at: start.addingTimeInterval(5)))
+        #expect(engine.isComplete && engine.pendingMistake == nil && engine.attempts == 1)
+    }
+
+    @Test func modifierMismatchCountsAsErrorDespiteMatchingCharacter() {
+        var engine = TypingEngine(text: "А")
+        #expect(!engine.type("А", at: start, modifierMatch: false))
+        #expect(engine.cursor == 0 && engine.errors == 1)
+        #expect(engine.type("А", at: start.addingTimeInterval(1), modifierMatch: true))
+        #expect(engine.isComplete)
+    }
+
+    @Test func weightedPairsArePracticedAndRemainInExistingAlphabet() {
+        var p = Preferences(); p.practiceFocus = .pairs; p.wordCount = 100
+        var defaultRng = SeededRandom(), weightedRng = SeededRandom()
+        let weak = CombinationPerformance(attempts: 20, errors: 12, timingSamples: 8, totalSeconds: 16)
+        let baseline = LessonGenerator.generate(preferences: p, level: 1, weaknesses: [:],
+            combinations: ["он": .init()], using: &defaultRng)
+        let trained = LessonGenerator.generate(preferences: p, level: 1, weaknesses: [:],
+            combinations: ["он": weak], supported: KeyboardLayout.russianMac.supported, using: &weightedRng)
+        #expect(trained.split(separator: " ").filter { $0 == "он" }.count > baseline.split(separator: " ").filter { $0 == "он" }.count)
+        #expect(trained.split(separator: " ").allSatisfy { $0.count == 2 && $0.allSatisfy { p.language.letters(level: 1).contains($0) } })
+    }
+
+    @Test func shiftAndOptionDrillsUseOnlyTypeableModifierOutputs() {
+        var layout = KeyboardLayout.english
+        layout.glyphs[0] = KeyGlyph("a", "A", option: "å", optionShift: "Å")
+        layout.glyphs[1] = KeyGlyph("s", "S", option: "\u{0308}", optionShift: "ab")
+        for focus in [PracticeFocus.shift, .option] {
+            var p = Preferences(); p.practiceFocus = focus
+            var rng = SeededRandom()
+            let text = LessonGenerator.generateModifierDrill(preferences: p, layout: layout, weaknesses: [:], using: &rng)
+            #expect(!text.isEmpty)
+            for character in text where character != " " {
+                let hint = layout.hint(for: character)!
+                #expect(layout.character(code: hint.code, shift: hint.shift, caps: false, option: hint.option) == character)
+                #expect(focus == .shift ? hint.shift && !hint.option : hint.option)
+            }
+        }
+        #expect(LessonGenerator.modifierCharacters(for: .option, layout: KeyboardLayout.english).isEmpty)
+        #expect(Set(LessonGenerator.modifierCharacters(for: .option, layout: layout)) == Set<Character>(["Å", "å"]))
+    }
+
+    @Test func legacyStateDecodesWithoutNewFieldsAndNewStatisticsRoundTrip() throws {
+        var p = Preferences()
+        var engine = TypingEngine(text: "аб"); engine.type("а", at: start); engine.type("б", at: start.addingTimeInterval(0.5))
+        var state = SavedState()
+        state.history = [SessionRecord(date: start.addingTimeInterval(0.5), preferences: p, level: 1, engine: engine)]
+        var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as! [String: Any]
+        var legacyHistory = legacy["history"] as! [[String: Any]]
+        legacyHistory[0].removeValue(forKey: "combinations")
+        legacy["history"] = legacyHistory
+        let restored = try JSONDecoder().decode(SavedState.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(restored.version == 1 && restored.history.count == 1)
+        #expect(restored.preferences.focus == .adaptive && restored.preferences.exerciseDuration == .words)
+        #expect(restored.history[0].combinations == nil && restored.history[0].keys == state.history[0].keys)
+        p.practiceFocus = .pairs; p.practiceDuration = .five; state.preferences = p
+        state.history = [SessionRecord(date: start.addingTimeInterval(0.5), preferences: p, level: 1, engine: engine)]
+        let current = try JSONDecoder().decode(SavedState.self, from: JSONEncoder().encode(state))
+        #expect(current.preferences == p)
+        #expect(current.history[0].focus == .pairs && current.history[0].exerciseDuration == .five)
+        #expect(current.history[0].combinations == engine.combinationPerformance)
+        #expect(Progression.nextLevel(current: 1, recent: [state.history[0], state.history[0]]) == 1)
+    }
+}
