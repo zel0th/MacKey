@@ -12,7 +12,7 @@ concurrency:
 jobs:
   native-preview:
     if: github.repository == 'zel0th/MacKey' && github.ref == 'refs/heads/codex/adaptive-practice'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - name: Confirm GitHub-hosted Apple Silicon runner
