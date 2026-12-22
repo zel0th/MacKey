@@ -432,21 +432,26 @@ private final class WriteProbe: @unchecked Sendable {
     func timedLessonCountsOnlyUnpausedTimeAndFreezesAtDeadline(duration: PracticeDuration) throws {
         let limit = try #require(duration.seconds)
         var engine = TypingEngine(text: "ab", durationLimit: limit)
-        #expect(!engine.finishIfTimeExpired(at: start))
+        let finishedBeforeStart = engine.finishIfTimeExpired(at: start)
+        #expect(!finishedBeforeStart)
         engine.type("a", at: start)
         engine.appendLesson(" cd ")
         #expect(String(engine.characters) == "ab cd")
         engine.pause(at: start.addingTimeInterval(10))
-        #expect(!engine.finishIfTimeExpired(at: start.addingTimeInterval(limit + 20)))
+        let finishedWhilePaused = engine.finishIfTimeExpired(at: start.addingTimeInterval(limit + 20))
+        #expect(!finishedWhilePaused)
         engine.resume(at: start.addingTimeInterval(40))
         let deadline = start.addingTimeInterval(limit + 30)
-        #expect(!engine.finishIfTimeExpired(at: deadline.addingTimeInterval(-1)))
-        #expect(engine.finishIfTimeExpired(at: deadline.addingTimeInterval(20)))
+        let finishedBeforeDeadline = engine.finishIfTimeExpired(at: deadline.addingTimeInterval(-1))
+        #expect(!finishedBeforeDeadline)
+        let finishedAfterDeadline = engine.finishIfTimeExpired(at: deadline.addingTimeInterval(20))
+        #expect(finishedAfterDeadline)
         #expect(engine.isComplete && engine.expected == nil)
         #expect(engine.finishedAt == deadline)
         #expect(engine.elapsed(at: deadline.addingTimeInterval(30)) == limit)
         #expect(engine.correctCount == 1 && engine.attempts == 1)
-        #expect(!engine.type("b", at: deadline.addingTimeInterval(40)))
+        let acceptedAfterDeadline = engine.type("b", at: deadline.addingTimeInterval(40))
+        #expect(!acceptedAfterDeadline)
         #expect(engine.progress(at: deadline) == 1)
     }
 
@@ -454,15 +459,18 @@ private final class WriteProbe: @unchecked Sendable {
         var engine = TypingEngine(text: "abc", policy: .correction, durationLimit: 5)
         engine.type("x", at: start)
         #expect(engine.pendingMistake != nil)
-        #expect(!engine.type("a", at: start.addingTimeInterval(5)))
+        let acceptedAtDeadline = engine.type("a", at: start.addingTimeInterval(5))
+        #expect(!acceptedAtDeadline)
         #expect(engine.isComplete && engine.pendingMistake == nil && engine.attempts == 1)
     }
 
     @Test func modifierMismatchCountsAsErrorDespiteMatchingCharacter() {
         var engine = TypingEngine(text: "А")
-        #expect(!engine.type("А", at: start, modifierMatch: false))
+        let acceptedWrongModifier = engine.type("А", at: start, modifierMatch: false)
+        #expect(!acceptedWrongModifier)
         #expect(engine.cursor == 0 && engine.errors == 1)
-        #expect(engine.type("А", at: start.addingTimeInterval(1), modifierMatch: true))
+        let acceptedRightModifier = engine.type("А", at: start.addingTimeInterval(1), modifierMatch: true)
+        #expect(acceptedRightModifier)
         #expect(engine.isComplete)
     }
 
