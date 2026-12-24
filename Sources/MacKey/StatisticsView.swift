@@ -13,13 +13,16 @@ struct StatisticsView: View {
     @ViewState<Int> private var keysPage = 0
     @ViewState<Int> private var pairsPage = 0
     @ViewState<PairMetric> private var pairMetric = .errors
+    @ViewState<Int> private var trendDays = 7
+    @ViewState<PracticeFocus> private var trendFocus = .adaptive
+    @ViewState<NumericInput> private var trendNumeric = .numberRow
     private enum PairMetric: String, CaseIterable { case errors = "Точность", speed = "Скорость" }
     private struct PairEntry: Identifiable {
         let pair: String
         let performance: CombinationPerformance
         var id: String { pair }
     }
-    private enum Section: String, CaseIterable { case overview = "Обзор", keys = "Клавиши", pairs = "Сочетания", history = "История" }
+    private enum Section: String, CaseIterable { case overview = "Обзор", trend = "Динамика", keys = "Клавиши", pairs = "Сочетания", history = "История" }
     private var history: [SessionRecord] { store.history }
     private var speedUnit: String { store.preferences.wordsPerMinute ? "слов/мин" : "сим/мин" }
     private func speed(_ cpm: Double) -> Double { cpm / (store.preferences.wordsPerMinute ? 5 : 1) }
@@ -27,7 +30,7 @@ struct StatisticsView: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelHeading(title: "Ваш прогресс", subtitle: store.layout.name) { store.panel = nil }
-            if history.isEmpty {
+            if history.isEmpty && (store.saved.shortcutHistory?.isEmpty ?? true) {
                 ContentUnavailableView("Первый шаг впереди", systemImage: "chart.xyaxis.line", description: Text("Завершите урок в этой раскладке, чтобы увидеть скорость, точность и прогресс по клавишам."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -37,6 +40,7 @@ struct StatisticsView: View {
                 Group {
                     switch section {
                     case .overview: overview
+                    case .trend: trend
                     case .keys: keys
                     case .pairs: pairs
                     case .history: sessions
@@ -68,9 +72,10 @@ struct StatisticsView: View {
         }
     }
     private var overview: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let ordinary = history.filter { $0.mode != .custom && $0.focus == .adaptive }
+        return VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
-                metric("trophy", String(Int(speed(history.map(\.cpm).max() ?? 0))), "рекорд, \(speedUnit)")
+                metric("trophy", ordinary.isEmpty ? "—" : String(Int(speed(ordinary.map(\.cpm).max() ?? 0))), "рекорд обычного набора, \(speedUnit)")
                 metric("checkmark.circle", String(history.count), "занятий")
                 metric("clock", String(Int(history.map(\.duration).reduce(0, +) / 60)), "минут практики")
             }
@@ -85,12 +90,71 @@ struct StatisticsView: View {
                     }.frame(maxWidth: .infinity).padding(.vertical, 12).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            Text("Скорость последних 60 занятий").font(.headline)
-            Chart(Array(history.suffix(60))) { session in
+            Text("Скорость последних 60 занятий обычного набора").font(.headline)
+            Chart(Array(ordinary.suffix(60))) { session in
                 LineMark(x: .value("Дата", session.date), y: .value(speedUnit, speed(session.cpm))).foregroundStyle(MacKeyTheme.panelAccent(colorScheme)).interpolationMethod(.linear)
                 PointMark(x: .value("Дата", session.date), y: .value(speedUnit, speed(session.cpm))).foregroundStyle(MacKeyTheme.panelAccent(colorScheme))
             }.chartYAxisLabel(speedUnit).frame(maxHeight: .infinity)
-                .accessibilityLabel("График скорости последних занятий, \(speedUnit)")
+                .accessibilityLabel("График скорости обычного набора, \(speedUnit)")
+            if let last = store.saved.shortcutHistory?.last { Text("Сочетания macOS: последняя викторина \(last.correct)/\(last.questions), всего \(store.saved.shortcutHistory?.count ?? 0). Не включаются в скорость печати.").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+    private var trend: some View {
+        let now = Date()
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: 1 - trendDays, to: calendar.startOfDay(for: now)) ?? now
+        let scoped = history.filter { session in
+            session.date >= start && session.date <= now &&
+            session.mode != .custom && session.focus == trendFocus &&
+            (trendFocus != .numeric || session.numberSource == trendNumeric)
+        }
+        let daily = PracticeTrend.daily(history: scoped, days: trendDays, now: now)
+        let summary = PracticeTrend.summarize(scoped, date: start)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("Упражнение", selection: $trendFocus) {
+                    ForEach(PracticeFocus.allCases.filter { $0 != .shortcuts }, id: \.self) { Text($0.title).tag($0) }
+                }.frame(maxWidth: 350)
+                Spacer()
+                Picker("Период", selection: $trendDays) { Text("7 дней").tag(7); Text("30 дней").tag(30) }
+                    .pickerStyle(.segmented).frame(width: 190)
+            }
+            if trendFocus == .numeric {
+                Picker("Источник цифр", selection: $trendNumeric) {
+                    ForEach(NumericInput.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.frame(maxWidth: 350)
+            }
+            HStack(spacing: 10) {
+                metric("clock", "\(Int(summary.activeSeconds / 60))", "минут практики")
+                metric("wind", summary.cpm.map { String(format: "%.0f", speed($0)) } ?? "—", speedUnit)
+                metric("scope", summary.accuracy.map { String(format: "%.0f%%", $0) } ?? "—", "точность")
+            }
+            Text("\(summary.sessions) занятий, \(daily.filter { $0.sessions > 0 }.count) активных дней. Скорость взвешена по активному времени, точность — по попыткам. Сегодняшний день может быть неполным.")
+                .font(.caption).foregroundStyle(.secondary)
+            if summary.sessions == 0 {
+                ContentUnavailableView("Нет занятий за этот период", systemImage: "calendar", description: Text("Выберите другой тип упражнения или завершите занятие."))
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Скорость по дням").font(.caption.weight(.semibold))
+                    Chart(daily) { day in
+                        if let value = day.cpm {
+                            BarMark(x: .value("День", day.date, unit: .day), y: .value(speedUnit, speed(value)))
+                                .foregroundStyle(MacKeyTheme.panelAccent(colorScheme))
+                        }
+                    }.chartYAxisLabel(speedUnit).chartXScale(domain: start...now).frame(minHeight: 65, maxHeight: .infinity)
+                        .accessibilityLabel("Скорость по активным дням; дни без данных пустые")
+                    Text("Точность по дням").font(.caption.weight(.semibold))
+                    Chart(daily) { day in
+                        if let accuracy = day.accuracy {
+                            PointMark(x: .value("День", day.date, unit: .day), y: .value("Точность, %", accuracy))
+                                .foregroundStyle(MacKeyTheme.panelAccent(colorScheme))
+                        }
+                    }.chartYScale(domain: 0.0...100.0).chartYAxisLabel("%").chartXScale(domain: start...now).frame(minHeight: 65, maxHeight: .infinity)
+                        .accessibilityLabel("Точность по активным дням; дни без данных пустые")
+                }.frame(maxHeight: .infinity)
+            }
+            Text("Дни без данных не считаются нулевой скоростью. Уроки короче секунды исключены из скорости; свои тексты и викторины не смешиваются с набором.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
     private var keys: some View {
@@ -99,7 +163,7 @@ struct StatisticsView: View {
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Точность по символам за последние 30 занятий в этой раскладке").font(.headline)
-                Text("Ошибки относятся к ожидаемому символу. Сначала показана низкая точность. До \(KeyStatistic.minimumAttempts) попыток — «Мало данных».")
+                Text("Ошибки относятся к ожидаемому символу (все виды набора, оба источника цифр). Сначала показана низкая точность. До \(KeyStatistic.minimumAttempts) попыток — «Мало данных».")
                     .font(.callout).foregroundStyle(.secondary)
             }
             if entries.isEmpty {

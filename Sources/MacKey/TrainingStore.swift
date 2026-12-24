@@ -19,6 +19,9 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
     var lastError = false
     var errorMessage: String?
     var customSelection: UUID?
+    var shortcutQuiz = ShortcutQuiz()
+    var currentPlan: PracticePlan?
+    var nextPlan: PracticePlan?
     var promotion: String?
     let layouts: [KeyboardLayout]
     private let storageURL: URL
@@ -30,6 +33,7 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
     private var sessionWeaknesses: [String: KeyPerformance] = [:]
     private var sessionCombinations: [String: CombinationPerformance] = [:]
     var preferences: Preferences { saved.preferences }
+    var stateWritable: Bool { canSave }
     var layout: KeyboardLayout {
         var selected = layouts.first { $0.id == preferences.layoutID }
             ?? KeyboardLayout.preferred(for: preferences.language, among: layouts)
@@ -43,9 +47,16 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
         let matching = layouts.filter { $0.language == preferences.language.rawValue }
         return matching.isEmpty ? layouts : matching
     }
+    private func recentHistory(excludingSpecialText: Bool = false) -> [SessionRecord] {
+        let language = preferences.language, layoutID = preferences.layoutID
+        return Array(saved.history.reversed().lazy.filter { session in
+            session.language == language && session.layoutID == layoutID &&
+            (!excludingSpecialText || (session.focus != .numeric && session.focus != .code))
+        }.prefix(30))
+    }
     var weaknesses: [String: KeyPerformance] {
         var result: [String: KeyPerformance] = [:]
-        for session in history.suffix(30) {
+        for session in recentHistory() {
             for (key, stats) in session.keys {
                 result[key, default: KeyPerformance()].attempts += stats.attempts
                 result[key, default: KeyPerformance()].errors += stats.errors
@@ -55,25 +66,63 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
     }
     var combinationWeaknesses: [String: CombinationPerformance] {
         var result: [String: CombinationPerformance] = [:]
-        for session in history.suffix(30) {
+        for session in recentHistory() {
             for (pair, stats) in session.combinations ?? [:] {
                 result[pair, default: CombinationPerformance()].merge(stats)
             }
         }
         return result
     }
+    var isShortcutDrill: Bool { preferences.mode != .custom && preferences.focus == .shortcuts }
+    var isNumericDrill: Bool { preferences.mode != .custom && preferences.focus == .numeric }
+    var isKeypadDrill: Bool { isNumericDrill && preferences.numberSource == .keypad }
+    var recommendation: PracticePlan {
+        var keys: [String: KeyPerformance] = [:]
+        var pairs: [String: CombinationPerformance] = [:]
+        for session in recentHistory(excludingSpecialText: true) {
+            for (key, stats) in session.keys {
+                keys[key, default: .init()].attempts += stats.attempts
+                keys[key, default: .init()].errors += stats.errors
+            }
+            for (pair, stats) in session.combinations ?? [:] { pairs[pair, default: .init()].merge(stats) }
+        }
+        return PracticePlan(preferences: preferences, level: level, layout: layout, weaknesses: keys, combinations: pairs)
+    }
+    func startRecommendedDrill() { update { $0.practiceFocus = .plan; if $0.mode == .custom { $0.mode = .automatic } } }
+    func chooseShortcut(_ chord: String) {
+        guard isShortcutDrill, panel == nil, !paused, !shortcutQuiz.isComplete else { return }
+        guard shortcutQuiz.choose(chord) != nil else { return }
+        if shortcutQuiz.isComplete {
+            var records = saved.shortcutHistory ?? []
+            records.append(ShortcutPracticeRecord(date: Date(), correct: shortcutQuiz.correct, questions: shortcutQuiz.questions.count))
+            saved.shortcutHistory = records
+            persist()
+        }
+    }
     var timerRunning: Bool {
         engine.durationLimit != nil && engine.startedAt != nil && !paused && !engine.isComplete
     }
     private func generatedLesson() -> String {
         let focus = preferences.focus
+        if focus == .plan {
+            return (currentPlan ?? recommendation).lesson(preferences: preferences, level: level, layout: layout)
+        }
+        var rng = SystemRandomNumberGenerator()
+        if focus == .numeric { return NumericPractice.lesson(input: preferences.numberSource, layout: layout, count: preferences.wordCount, using: &rng) }
+        if focus == .code { return CodePractice.lesson(layout: layout, count: preferences.wordCount, using: &rng) }
+        if focus == .shortcuts { return "" }
         if focus == .shift || focus == .option {
             return LessonGenerator.generateModifierDrill(preferences: preferences, layout: layout, weaknesses: sessionWeaknesses)
         }
         return LessonGenerator.generate(preferences: preferences, level: level, weaknesses: sessionWeaknesses,
                                         combinations: sessionCombinations, supported: layout.supported)
     }
-    var hint: (code: Int, shift: Bool, option: Bool)? { engine.expected.flatMap { layout.hint(for: $0) } }
+    var hint: (code: Int, shift: Bool, option: Bool)? {
+        engine.expected.flatMap { character in
+            if isNumericDrill { return NumericPractice.hint(for: character, input: preferences.numberSource, layout: layout) }
+            return layout.hint(for: character)
+        }
+    }
     var activeFinger: Finger? { hint.flatMap { hint in KeyboardGeometry.keys(shape: preferences.shape).first { $0.code == hint.code }?.finger } }
     var hintsEnabled: Bool { preferences.mode != .expert && !engine.isComplete }
     init() {
@@ -135,7 +184,21 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
             saved.preferences.practiceFocus = nil
             persist()
         }
+        if preferences.mode != .custom && preferences.focus == .code && CodePractice.available(in: layout).isEmpty {
+            errorMessage = "В этой раскладке нет всех символов для примеров кода. Выберите латинскую раскладку, затем упражнение «Программный код». Начат обычный урок."
+            saved.preferences.practiceFocus = nil
+            persist()
+        }
+        if preferences.mode != .custom && preferences.focus == .numeric && preferences.numberSource == .numberRow,
+           NumericPractice.digits.allSatisfy({ NumericPractice.hint(for: $0, input: .numberRow, layout: layout) == nil }) {
+            errorMessage = "Цифры недоступны на верхнем ряду этой раскладки. Выберите другую раскладку или физический цифровой блок."
+            saved.preferences.practiceFocus = nil
+            persist()
+        }
         sessionPreferences = preferences; sessionLevel = level
+        nextPlan = recommendation
+        currentPlan = preferences.mode != .custom && preferences.focus == .plan ? nextPlan : nil
+        shortcutQuiz = ShortcutQuiz()
         sessionWeaknesses = weaknesses; sessionCombinations = combinationWeaknesses
         let text: String
         if preferences.mode == .custom, let selected = saved.customTexts.first(where: { $0.id == customSelection }) {
@@ -144,7 +207,7 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
             text = generatedLesson()
         }
         engine = TypingEngine(text: text, policy: preferences.errorPolicy,
-                              durationLimit: preferences.mode == .custom ? nil : preferences.exerciseDuration.seconds)
+                              durationLimit: preferences.mode == .custom || isShortcutDrill ? nil : preferences.exerciseDuration.seconds)
         recorded = false; lastError = false; paused = false; pressedCodes = []; promotion = nil
     }
     func tick(at date: Date = Date()) {
@@ -158,7 +221,7 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
     func resume() { engine.resume(at: Date()); paused = false }
     func togglePause() { paused ? resume() : pause() }
     func receive(code: Int, shift: Bool, caps: Bool, option: Bool) {
-        guard panel == nil else { return }
+        guard panel == nil, !isShortcutDrill else { return }
         pressedCodes.insert(code)
         if code == 53 { togglePause(); return }
         if code == 36 || code == 76 { restart(); return }
@@ -166,10 +229,13 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
         let date = Date()
         tick(at: date)
         if code == 51 { engine.backspace(); lastError = false; return }
-        guard let character = layout.character(code: code, shift: shift, caps: caps, option: option), !engine.isComplete else { return }
+        let entered: Character?
+        if isNumericDrill { entered = NumericPractice.character(code: code, shift: shift, caps: caps, option: option, input: preferences.numberSource, layout: layout) }
+        else { entered = layout.character(code: code, shift: shift, caps: caps, option: option) }
+        guard let character = entered, !engine.isComplete else { return }
         // Keep enough text ahead of the cursor in timed mode.
         if engine.durationLimit != nil && engine.characters.count - engine.cursor < 12 {
-            engine.appendLesson(generatedLesson())
+            engine.appendLesson(generatedLesson(), separator: isNumericDrill ? "" : " ")
         }
         let hadPending = engine.pendingMistake != nil
         let requireModifier = sessionPreferences.mode != .custom &&
@@ -193,6 +259,7 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
                 saved.levels[progressKey] = next
             }
         }
+        nextPlan = recommendation
         persist()
     }
     func addText(title: String, text: String) {
@@ -218,8 +285,8 @@ enum Panel: String, Identifiable { case settings, statistics, library, help, abo
     func exportHistory() {
         let panel = NSSavePanel(); panel.allowedContentTypes = [.commaSeparatedText]; panel.nameFieldStringValue = "MacKey-statistics.csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let rows = ["date,language,layout,mode,level,cpm,accuracy,errors,characters,seconds,focus,target_minutes"] + saved.history.map { s in
-            [s.date.ISO8601Format(), s.language.rawValue, s.layoutID, s.mode.rawValue, String(s.level), String(format: "%.2f", s.cpm), String(format: "%.2f", s.accuracy), String(s.errors), String(s.characters), String(format: "%.2f", s.duration), s.focus.rawValue, String(s.exerciseDuration.rawValue)].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",")
+        let rows = ["date,language,layout,mode,level,cpm,accuracy,errors,characters,seconds,focus,target_minutes,numeric_input"] + saved.history.map { s in
+            [s.date.ISO8601Format(), s.language.rawValue, s.layoutID, s.mode.rawValue, String(s.level), String(format: "%.2f", s.cpm), String(format: "%.2f", s.accuracy), String(s.errors), String(s.characters), String(format: "%.2f", s.duration), s.focus.rawValue, String(s.exerciseDuration.rawValue), s.focus == .numeric ? s.numberSource.rawValue : ""].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",")
         }
         do { try rows.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8) }
         catch { errorMessage = "Не удалось экспортировать статистику: \(error.localizedDescription)" }

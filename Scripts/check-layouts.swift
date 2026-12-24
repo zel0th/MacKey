@@ -11,6 +11,16 @@ import Foundation
                 for shape in KeyboardShape.allCases {
                     var physical = layout
                     if shape == .ansi { physical.glyphs.removeValue(forKey: 10) }
+                    var rng = SystemRandomNumberGenerator()
+                    for input in NumericInput.allCases {
+                        let lesson = NumericPractice.lesson(input: input, layout: physical, count: 12, using: &rng)
+                        for digit in lesson {
+                            let hint = NumericPractice.hint(for: digit, input: input, layout: physical)!
+                            precondition(NumericPractice.character(code: hint.code, shift: hint.shift, caps: false, option: hint.option, input: input, layout: physical) == digit)
+                        }
+                    }
+                    let code = CodePractice.lesson(layout: physical, count: 12, using: &rng)
+                    precondition(code.allSatisfy(physical.supported.contains))
                     for character in physical.supported {
                         guard let hint = physical.hint(for: character) else { fatalError("Unreachable glyph \(layout.id): \(character)") }
                         precondition(physical.character(code: hint.code, shift: hint.shift, caps: false, option: hint.option) == character)

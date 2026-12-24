@@ -527,3 +527,124 @@ private final class WriteProbe: @unchecked Sendable {
         #expect(Progression.nextLevel(current: 1, recent: [state.history[0], state.history[0]]) == 1)
     }
 }
+
+@Suite("Personal practice, numeric keypad and daily trend") struct PersonalPracticeTests {
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    @Test func planTargetsOnlyMeasuredAndUnlockedKeysAndPairs() throws {
+        var p = Preferences(); p.practiceFocus = .plan; p.wordCount = 12
+        let plan = PracticePlan(preferences: p, level: 1, layout: .russianMac,
+            weaknesses: ["о": .init(attempts: 20, errors: 5), "е": .init(attempts: 2, errors: 2), "ш": .init(attempts: 30, errors: 25)],
+            combinations: ["он": .init(attempts: 10, errors: 0, timingSamples: 10, totalSeconds: 8), "ео": .init(attempts: 2, errors: 2)])
+        #expect(plan.targets.map(\.text) == ["о", "он"])
+        var a = SeededRandom(); var b = SeededRandom()
+        let lesson = plan.lesson(preferences: p, level: 1, layout: .russianMac, using: &a)
+        #expect(lesson == plan.lesson(preferences: p, level: 1, layout: .russianMac, using: &b))
+        #expect(lesson.split(separator: " ").filter { $0 == "он" }.count >= 6)
+        #expect(lesson.allSatisfy { $0 == " " || p.language.letters(level: 1).contains($0) })
+        let slowTarget = try #require(plan.targets.last)
+        var insufficient = TypingEngine(text: "он")
+        insufficient.type("о", at: start); insufficient.type("н", at: start.addingTimeInterval(0.1))
+        #expect(!plan.result(for: slowTarget, engine: insufficient).reached)
+        var trained = TypingEngine(text: lesson)
+        while let expected = trained.expected { trained.type(expected, at: start.addingTimeInterval(Double(trained.attempts) * 0.1)) }
+        #expect(plan.targets.allSatisfy { plan.result(for: $0, engine: trained).reached })
+    }
+
+    @Test func numericInputUsesSelectedPhysicalSourceAndReachableDigits() throws {
+        var rng = SeededRandom()
+        let pad = NumericPractice.lesson(input: .keypad, layout: .russianMac, count: 12, using: &rng)
+        #expect(pad.count == 48 && pad.allSatisfy(NumericPractice.digits.contains))
+        for (physicalCode, digit) in NumericPractice.keypad {
+            #expect(NumericPractice.hint(for: digit, input: .keypad, layout: .english)?.code == physicalCode)
+            #expect(NumericPractice.character(code: physicalCode, shift: false, caps: false, option: false, input: .keypad, layout: .english) == digit)
+            #expect(NumericPractice.character(code: physicalCode, shift: false, caps: false, option: false, input: .numberRow, layout: .english) == nil)
+        }
+        #expect(NumericPractice.character(code: 18, shift: false, caps: false, option: false, input: .keypad, layout: .english) == nil)
+        var layout = KeyboardLayout.english; layout.glyphs[18] = KeyGlyph("&", "1")
+        let hint = try #require(NumericPractice.hint(for: "1", input: .numberRow, layout: layout))
+        #expect(hint.shift && hint.code == 18)
+        #expect(NumericPractice.character(code: 18, shift: true, caps: false, option: false, input: .numberRow, layout: layout) == "1")
+        var engine = TypingEngine(text: "12", durationLimit: 5); engine.type("1", at: start)
+        engine.appendLesson("34", separator: "")
+        #expect(String(engine.characters) == "1234")
+    }
+
+    @Test func codeSnippetsAreTypeableAndNeverExecute() {
+        var rng = SeededRandom()
+        let lesson = CodePractice.lesson(layout: .english, count: 12, using: &rng)
+        #expect(!lesson.isEmpty && lesson.allSatisfy(KeyboardLayout.english.supported.contains))
+        #expect(CodePractice.available(in: .russianMac).isEmpty)
+        for layout in [KeyboardLayout.english, .colemak, .dvorak] {
+            for snippet in CodePractice.available(in: layout) {
+                #expect(snippet.allSatisfy { layout.hint(for: $0) != nil })
+            }
+        }
+    }
+
+    @Test func shortcutQuizUsesOnlyUniqueOnScreenChoices() {
+        var a = SeededRandom(); var b = SeededRandom()
+        var quiz = ShortcutQuiz(using: &a); let replay = ShortcutQuiz(using: &b)
+        #expect(quiz.questions == replay.questions && quiz.answers == replay.answers)
+        #expect(quiz.questions.count == 12)
+        #expect(quiz.choose("invalid") == nil && quiz.cursor == 0)
+        while !quiz.isComplete {
+            let q = quiz.questions[quiz.cursor]; let options = quiz.answers[quiz.cursor]
+            #expect(Set(options).count == 4 && options.contains(q.chord))
+            let accepted = quiz.choose(q.chord)
+            #expect(accepted == true)
+        }
+        #expect(quiz.correct == 12 && quiz.choose("⌘ C") == nil)
+    }
+
+    @Test func dailyTrendsUseTimeAndAttemptWeightedMeansAndMissingDays() throws {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        var a = SessionRecord(date: start, preferences: Preferences(), level: 1, engine: .init(text: ""))
+        a.duration = 60; a.characters = 100; a.keys = ["о": .init(attempts: 100, errors: 10)]
+        var b = a; b.date = start.addingTimeInterval(60); b.duration = 120; b.characters = 60; b.keys = ["о": .init(attempts: 20, errors: 10)]
+        var zero = a; zero.date = start.addingTimeInterval(-86400); zero.duration = 0.5; zero.characters = 10; zero.keys = [:]
+        var old = a; old.date = start.addingTimeInterval(-86400 * 10)
+        var future = a; future.date = start.addingTimeInterval(3600)
+        let days = PracticeTrend.daily(history: [a,b,zero,old,future], days: 7, now: start.addingTimeInterval(120), calendar: cal)
+        #expect(days.count == 7 && days[0].sessions == 0 && days[0].accuracy == nil && days[0].cpm == nil)
+        #expect(days[5].sessions == 1 && days[5].accuracy == nil && days[5].cpm == nil)
+        let current = try #require(days.last)
+        #expect(current.sessions == 2)
+        #expect(abs((current.cpm ?? 0) - 160 * 60 / 180.0) < 0.0001)
+        #expect(abs((current.accuracy ?? 0) - 100 * 100 / 120.0) < 0.0001)
+        #expect(PracticeTrend.daily(history: [], days: 30, now: start, calendar: cal).count == 30)
+    }
+
+    @Test func newStateRoundTripsAndOldMissingFieldsAreOptional() throws {
+        var state = SavedState(); state.preferences.practiceFocus = .numeric; state.preferences.numericInput = .keypad
+        state.shortcutHistory = [.init(date: start, correct: 7, questions: 12)]
+        state.history = [.init(date: start, preferences: state.preferences, level: 1, engine: .init(text: "123"))]
+        let reopened = try JSONDecoder().decode(SavedState.self, from: JSONEncoder().encode(state))
+        #expect(reopened.preferences.numberSource == .keypad && reopened.history[0].numberSource == .keypad)
+        #expect(reopened.shortcutHistory?.first?.correct == 7)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SavedState())) as! [String: Any]
+        old.removeValue(forKey: "shortcutHistory")
+        var preferences = old["preferences"] as! [String: Any]
+        for key in ["numericInput", "practiceFocus", "practiceDuration"] { preferences.removeValue(forKey: key) }
+        old["preferences"] = preferences
+        let restored = try JSONDecoder().decode(SavedState.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(restored.shortcutHistory == nil && restored.preferences.numberSource == .numberRow)
+    }
+
+    @MainActor @Test func upgradeBackupNeverOverwritesOriginalSnapshot() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent("MacKey-upgrade-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("state.json")
+        let original = try JSONEncoder().encode(SavedState())
+        try original.write(to: url)
+        let writer = StatePersistence(url: url)
+        var next = SavedState(); next.preferences.practiceFocus = .plan
+        writer.enqueue(next); let firstError = await writer.flush(); #expect(firstError == nil)
+        next.preferences.practiceFocus = .code
+        writer.enqueue(next); let secondError = await writer.flush(); #expect(secondError == nil)
+        let backup = folder.appendingPathComponent("state-pre-1.2.json")
+        #expect(try Data(contentsOf: backup) == original)
+        #expect(try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: url)).preferences.focus == .code)
+    }
+}

@@ -23,12 +23,16 @@ public enum Appearance: String, Codable, CaseIterable, Sendable {
     public var title: String { switch self { case .dark: "Тёмная"; case .light: "Светлая"; case .system: "Системная" } }
 }
 public enum PracticeFocus: String, Codable, CaseIterable, Sendable {
-    case adaptive, pairs, shift, option
+    case adaptive, pairs, shift, option, plan, numeric, code, shortcuts
     public var title: String { switch self {
     case .adaptive: "Обычная тренировка"
     case .pairs: "Сочетания символов"
     case .shift: "Shift"
     case .option: "Option / Option + Shift"
+    case .plan: "Персональный план"
+    case .numeric: "Цифры"
+    case .code: "Программный код"
+    case .shortcuts: "Сочетания macOS"
     } }
 }
 public enum PracticeDuration: Int, Codable, CaseIterable, Sendable {
@@ -57,6 +61,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     // Optional additions keep state.json version 1 readable in both directions.
     public var practiceFocus: PracticeFocus?
     public var practiceDuration: PracticeDuration?
+    public var numericInput: NumericInput?
+    public var numberSource: NumericInput { numericInput ?? .numberRow }
     public var focus: PracticeFocus { practiceFocus ?? .adaptive }
     public var exerciseDuration: PracticeDuration { practiceDuration ?? .words }
     public init() {}
@@ -112,6 +118,8 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
     public var combinations: [String: CombinationPerformance]?
     public var practiceFocus: PracticeFocus?
     public var practiceDuration: PracticeDuration?
+    public var numericInput: NumericInput?
+    public var numberSource: NumericInput { numericInput ?? .numberRow }
     public var focus: PracticeFocus { practiceFocus ?? .adaptive }
     public var exerciseDuration: PracticeDuration { practiceDuration ?? .words }
     public var stars: Int { accuracy >= 98 && cpm >= 180 ? 3 : accuracy >= 95 && cpm >= 100 ? 2 : accuracy >= 90 ? 1 : 0 }
@@ -124,6 +132,7 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
         combinations = engine.combinationPerformance
         practiceFocus = preferences.mode == .custom ? nil : preferences.practiceFocus
         practiceDuration = preferences.mode == .custom ? nil : preferences.practiceDuration
+        numericInput = preferences.mode != .custom && preferences.focus == .numeric ? preferences.numberSource : nil
     }
 }
 public struct SavedState: Codable, Sendable {
@@ -132,6 +141,7 @@ public struct SavedState: Codable, Sendable {
     public var history: [SessionRecord] = []
     public var levels: [String: Int] = [:]
     public var customTexts: [CustomText] = []
+    public var shortcutHistory: [ShortcutPracticeRecord]?
     public init() {}
 }
 public struct CustomText: Codable, Identifiable, Equatable, Sendable {

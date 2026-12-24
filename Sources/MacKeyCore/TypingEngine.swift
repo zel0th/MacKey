@@ -45,11 +45,11 @@ public struct TypingEngine: Sendable {
         return min(1, elapsed(at: date) / durationLimit)
     }
     /// Extend a timed exercise before reaching the end. No saved progress is discarded.
-    public mutating func appendLesson(_ text: String) {
+    public mutating func appendLesson(_ text: String, separator: String = " ") {
         guard durationLimit != nil, !isComplete else { return }
         let next = Self.normalize(text)
         guard !next.isEmpty else { return }
-        if !characters.isEmpty { characters.append(" ") }
+        if !characters.isEmpty { characters.append(contentsOf: separator) }
         characters.append(contentsOf: next)
     }
     /// May be called from a timer or immediately before handling an input event.

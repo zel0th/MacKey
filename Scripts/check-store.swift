@@ -101,9 +101,36 @@ import Foundation
         precondition(restored.saved.history.count == timedCount + 1)
         precondition(restored.saved.history.last?.duration == 300)
         precondition(restored.saved.history.last?.exerciseDuration == .five)
+        restored.update { $0.practiceFocus = .numeric; $0.practiceDuration = .words; $0.numericInput = .keypad }
+        precondition(restored.isKeypadDrill)
+        restored.engine = TypingEngine(text: "12")
+        let numericCount = restored.saved.history.count
+        restored.receive(code: 18, shift: false, caps: false, option: false)
+        precondition(restored.engine.cursor == 0)
+        restored.receive(code: 83, shift: false, caps: false, option: false)
+        restored.receive(code: 84, shift: false, caps: false, option: false)
+        precondition(restored.engine.isComplete && restored.saved.history.count == numericCount + 1)
+        precondition(restored.saved.history.last?.numberSource == .keypad)
+        restored.update { $0.practiceFocus = .code }
+        precondition(restored.preferences.focus == .code && restored.engine.characters.allSatisfy(restored.layout.supported.contains))
+        restored.update { $0.practiceFocus = .shortcuts }
+        precondition(restored.isShortcutDrill && !restored.timerRunning)
+        let ordinaryCount = restored.saved.history.count
+        let shortcutCount = restored.saved.shortcutHistory?.count ?? 0
+        restored.receive(code: 83, shift: false, caps: false, option: false)
+        precondition(restored.shortcutQuiz.cursor == 0)
+        while !restored.shortcutQuiz.isComplete {
+            restored.chooseShortcut(restored.shortcutQuiz.questions[restored.shortcutQuiz.cursor].chord)
+        }
+        precondition(restored.saved.history.count == ordinaryCount && restored.saved.shortcutHistory?.count == shortcutCount + 1)
+        precondition(restored.saved.shortcutHistory?.last?.correct == 12)
+        restored.startRecommendedDrill()
+        precondition(restored.preferences.focus == .plan && restored.currentPlan != nil)
         restored.addText(title: "Untimed own text", text: "hello")
         precondition(restored.engine.durationLimit == nil)
         let timedSaveError = await restored.flushPersistence(); precondition(timedSaveError == nil)
+        precondition(TrainingStore().saved.shortcutHistory?.last?.correct == 12)
+        precondition(FileManager.default.fileExists(atPath: base.appending(path: "state-pre-1.2.json").path))
         let state = base.appending(path: "state.json")
         try Data("invalid data".utf8).write(to: state)
         let corrupt = TrainingStore(); corrupt.persist(); _ = await corrupt.flushPersistence()

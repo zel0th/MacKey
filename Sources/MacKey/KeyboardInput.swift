@@ -16,6 +16,8 @@ struct KeyboardInput: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
                 let consumed = MainActor.assumeIsolated {
                     guard let self, self.window?.isKeyWindow == true, self.window?.attachedSheet == nil, self.store.panel == nil else { return false }
+                    // The shortcut quiz is mouse/VoiceOver driven and never captures a real chord.
+                    if self.store.isShortcutDrill { return false }
                     // Shortcuts and text fields keep normal macOS behavior.
                     if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) { return false }
                     if self.window?.firstResponder is NSTextView { return false }

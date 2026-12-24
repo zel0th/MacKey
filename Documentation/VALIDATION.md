@@ -116,3 +116,11 @@ CPU вычислен по приросту процессорного време
 В установленном SDK 27 отсутствует SwiftUI macro plugin для нового `@State`; явный alias `ViewState` выбирает совместимый property wrapper. В Command Line Tools модуль Swift Testing подключён явным framework path. Это отражено в скрипте тестирования. Для нативного Xcode-проекта внешние зависимости не нужны.
 
 Готовая локальная `.app` собрана для **Apple Silicon**, подписана ad hoc и не нотариализована. Для распространения используйте свою подпись Apple Developer. Проект допускает сборку под Intel средствами Xcode.
+
+## Preview 1.2.0 – personal practice and trend
+
+The preview branch `codex/personal-practice-1.2` is intentionally separate from `main` and the previous 1.1.0 preview. No published release is implied.
+
+New native verification cases in `TrainingTests.swift`: deterministic evidence-based targets and measurable outcome; numeric-row/keypad isolation (including Shift digit and no inserted separator on timed extension); typeable and inert code examples; deterministic shortcut recognition quiz with exactly one correct choice and separate results; seven/thirty calendar-day, time/attempt-weighted means and empty-day treatment; new optional fields round trip and old fields remain readable; one-time state backup remains unchanged after successive writes. `check-layouts.swift` covers each installed layout and shape; `check-store.swift` exercises real `TrainingStore` workflows, persistence, no cross-source keypad acceptance, and shortcut score isolation.
+
+Static checks on Linux: all 24 Swift source files, four check scripts, and new test section parsed using tree-sitter Swift (the unchanged old test macro grammar warning remains); shell syntax, generated project, plist, workflow YAML, version/branch checks, and `git diff --check` passed. Swift and Xcode are not installed on this machine. Actual Swift unit tests, native layouts and store probe, UI interaction, physical keypad, screen reader and macOS resource regression require the isolated hosted native CI/manual verification. No CI or release was triggered here. The application opens the official release page only on user command, not an unsigned auto-updater; update availability itself is not asserted.

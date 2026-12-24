@@ -29,9 +29,16 @@ struct MacKeyApp: App {
                 Divider()
                 Button("Мои тексты…") { store.panel = .library }.keyboardShortcut("o")
                 Button("Статистика…") { store.panel = .statistics }.keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Персональный план") { store.startRecommendedDrill() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("Сохранить прогресс сейчас") { store.persist() }.disabled(!store.stateWritable)
                 Button("Во весь экран") { NSApp.keyWindow?.toggleFullScreen(nil) }.keyboardShortcut("f", modifiers: [.control, .command])
             }
-            CommandGroup(replacing: .help) { Button("Как заниматься в MacKey") { store.panel = .help } }
+            CommandGroup(replacing: .help) {
+                Button("Как заниматься в MacKey") { store.panel = .help }
+                Button("Проверить обновления на GitHub…") {
+                    if let url = URL(string: "https://github.com/zel0th/MacKey/releases") { NSWorkspace.shared.open(url) }
+                }
+            }
         }
     }
 }
@@ -65,12 +72,20 @@ struct MainView: View {
                 header
                 ScrollView {
                     VStack(spacing: 18) {
-                        metrics.padding(.top, 12)
-                        practiceArea
-                        if store.preferences.showKeyboard {
-                            KeyboardView(store: store)
-                                .frame(maxWidth: max(520, min(geometry.size.width - 88, (geometry.size.height - TranscriptView.height(for: Double(store.preferences.fontSize)) - 340) * 15 / 6.55)))
-                                .padding(.top, 4)
+                        if store.isShortcutDrill {
+                            shortcutArea
+                        } else {
+                            metrics.padding(.top, 12)
+                            practiceArea
+                            if store.preferences.showKeyboard {
+                                if store.isKeypadDrill { keypadArea }
+                                else {
+                                    KeyboardView(store: store)
+                                        .frame(maxWidth: max(520, min(geometry.size.width - 88, (geometry.size.height - TranscriptView.height(for: Double(store.preferences.fontSize)) - 340) * 15 / 6.55)))
+                                        .padding(.top, 4)
+                                }
+                            }
+                            if store.preferences.mode != .custom && (store.preferences.focus == .adaptive || store.preferences.focus == .plan) { planArea }
                         }
                     }.padding(.horizontal, 44).padding(.bottom, 16).frame(maxWidth: 1280)
                         .frame(maxWidth: .infinity)
@@ -170,12 +185,99 @@ struct MainView: View {
             HStack {
                 if store.engine.pendingMistake != nil { Label("Нажмите Delete, чтобы исправить ошибку", systemImage: "delete.left").foregroundStyle(.red) }
                 else if store.engine.isComplete { Text(store.promotion ?? "Готово. Нажмите Return для следующего урока.").foregroundStyle(.green) }
-                else { Text(store.hintDescription).foregroundStyle(.secondary) }
+                else { Text(store.isNumericDrill ? "Источник: \(store.preferences.numberSource.title)" : store.hintDescription).foregroundStyle(.secondary) }
                 Spacer()
                 Text(store.engine.durationLimit == nil ? "\(store.engine.cursor) / \(store.engine.characters.count)" : "\(store.engine.correctCount) верно")
                     .monospacedDigit().foregroundStyle(.tertiary)
             }.font(.system(size: 11)).frame(height: 16)
         }
+    }
+    private var planArea: some View {
+        let plan = store.currentPlan ?? store.nextPlan
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(store.currentPlan == nil ? "Следующая тренировка" : "Цели текущей тренировки", systemImage: "target").font(.headline)
+                Spacer()
+                if store.currentPlan == nil || store.engine.isComplete {
+                    Button(store.engine.isComplete ? "Следующий план" : "Начать план") { store.startRecommendedDrill() }
+                        .buttonStyle(.bordered)
+                }
+            }
+            if let plan, !plan.targets.isEmpty {
+                Text("Цель: не менее 5 попыток и 95% точности по каждой цели; для медленных пар — средний переход менее 600 мс.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach(Array(plan.targets.enumerated()), id: \.offset) { _, target in
+                        let result = plan.result(for: target, engine: store.engine)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: target.text).font(.callout.monospaced().weight(.semibold))
+                            Text(String(format: "Было %.0f%%", target.measuredAccuracy) + (target.measuredLatency.map { " · \(Int(min(999999, $0 * 1000))) мс" } ?? ""))
+                                .font(.caption2).foregroundStyle(.secondary)
+                            if store.currentPlan != nil {
+                                Text(result.reached ? "Цель достигнута" : "\(result.attempts)/5 попыток · " + (result.accuracy.map { String(format: "%.0f%%", $0) } ?? "—"))
+                                    .font(.caption2).foregroundStyle(result.reached ? Color.green : Color.secondary)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            } else {
+                Text("Пока нет подтверждённых слабых символов или сочетаний на этом уровне. Обычная практика соберёт данные; точность важнее скорости.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(12).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+    }
+    private var keypadArea: some View {
+        VStack(spacing: 8) {
+            Text("Физический цифровой блок · только цифры").font(.caption).foregroundStyle(.secondary)
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach([[89,91,92], [86,87,88], [83,84,85], [82]], id: \.self) { row in
+                    GridRow {
+                        ForEach(row, id: \.self) { code in
+                            let target = store.hintsEnabled && store.preferences.showKeyHint && store.hint?.code == code
+                            let pressed = store.pressedCodes.contains(code)
+                            Text(String(NumericPractice.keypad[code] ?? " "))
+                                .font(.largeTitle.monospacedDigit()).frame(width: 72, height: 55)
+                                .foregroundStyle(pressed && store.lastError ? Color.red : target ? MacKeyTheme.accent : Color.primary)
+                                .background(.primary.opacity(pressed ? 0.13 : 0.055), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay { RoundedRectangle(cornerRadius: 10).stroke(target ? MacKeyTheme.accent : Color.clear, lineWidth: 2) }
+                                .accessibilityLabel("\(String(NumericPractice.keypad[code] ?? " "))\(target ? ", следующая клавиша" : "")")
+                        }
+                    }
+                }
+            }
+            Text("Нет цифрового блока? Выберите «Верхний ряд цифр» в настройках.").font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
+    }
+    private var shortcutArea: some View {
+        let quiz = store.shortcutQuiz
+        return VStack(alignment: .leading, spacing: 18) {
+            Text("Сочетания клавиш macOS").font(.title2.weight(.semibold))
+            Text("Выбирайте вариант на экране. Нажатия настоящих комбинаций не симулируются и продолжают работать как обычно. Это викторина на запоминание, не тест скорости печати.")
+                .foregroundStyle(.secondary)
+            ProgressView(value: Double(quiz.cursor), total: Double(quiz.questions.count))
+            Text("\(quiz.cursor) из \(quiz.questions.count) · правильных: \(quiz.correct)").font(.caption.monospacedDigit())
+            if let last = quiz.previousCorrect {
+                let prompt = quiz.questions[quiz.cursor - 1]
+                Text(last ? "Верно: \(prompt.chord)" : "Правильно: \(prompt.chord)").foregroundStyle(last ? Color.green : Color.orange)
+            }
+            if quiz.isComplete {
+                Text("Результат сохранён отдельно от статистики набора.").font(.headline)
+                Button("Повторить викторину") { store.restart() }.buttonStyle(.borderedProminent)
+            } else if store.paused {
+                Button("Продолжить") { store.resume() }.buttonStyle(.borderedProminent)
+            } else {
+                Text(quiz.questions[quiz.cursor].action).font(.title3)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach(quiz.answers[quiz.cursor], id: \.self) { choice in
+                        Button { store.chooseShortcut(choice) } label: { Text(choice).font(.title2.monospaced()).frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            if let last = store.saved.shortcutHistory?.last {
+                Text("Последняя завершённая викторина: \(last.correct)/\(last.questions) · \(last.date.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(30).frame(maxWidth: 720)
     }
     private var footer: some View {
         HStack {

@@ -37,20 +37,34 @@ struct TrainingSettingsView: View {
                             Text("Используются символы выбранной раскладки. Для Option нужна раскладка с доступным слоем Option.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        if store.preferences.focus == .plan {
+                            Text("Цели обновляются по подтверждённым ошибкам и задержкам в последних 30 занятиях. Сохранённый уровень не меняется.").font(.caption).foregroundStyle(.secondary)
+                        } else if store.preferences.focus == .numeric {
+                            Picker("Источник цифр", selection: Binding(get: { store.preferences.numberSource }, set: { value in store.update { $0.numericInput = value } })) {
+                                ForEach(NumericInput.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                            Text("Если на клавиатуре нет цифрового блока, выберите верхний ряд. В режиме блока верхний ряд не засчитывается. Тренируются только цифры.").font(.caption).foregroundStyle(.secondary)
+                        } else if store.preferences.focus == .code {
+                            Text("Короткие примеры синтаксиса Swift, JavaScript и Python. Не выполняются. Требуется раскладка с подходящими латинскими символами; отступы сведены к одному пробелу.").font(.caption).foregroundStyle(.secondary)
+                        } else if store.preferences.focus == .shortcuts {
+                            Text("12 вопросов: выберите правильное сочетание на экране. Настоящие команды macOS не перехватываются и не выполняются приложением. Результат хранится отдельно от скорости печати.").font(.caption).foregroundStyle(.secondary)
+                        }
                         if store.preferences.focus == .adaptive {
                             Toggle("Заглавные буквы", isOn: binding(\.capitals))
                             Toggle("Числа", isOn: binding(\.numbers))
                             Toggle("Пунктуация", isOn: binding(\.punctuation))
                         }
+                        if store.preferences.focus != .shortcuts {
                         Picker("Продолжительность", selection: Binding(get: { store.preferences.exerciseDuration },
                                                                        set: { value in store.update { $0.practiceDuration = value } })) {
                             ForEach(PracticeDuration.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         if store.preferences.exerciseDuration == .words {
-                            Picker("Длина урока", selection: binding(\.wordCount)) { ForEach([12,24,40,60], id: \.self) { Text(store.preferences.focus == .adaptive ? "\($0) слов" : "\($0) сочетаний").tag($0) } }
+                            Picker("Длина урока", selection: binding(\.wordCount)) { ForEach([12,24,40,60], id: \.self) { Text(store.preferences.focus == .adaptive ? "\($0) слов" : store.preferences.focus == .numeric ? "\($0 * 4) цифр" : store.preferences.focus == .code ? "\(max(2, min(12, $0 / 4))) фрагментов" : store.preferences.focus == .plan ? "\($0) слов + цели" : "\($0) сочетаний").tag($0) } }
                         } else {
                             Text("Отсчёт начинается с первого нажатия. Паузы и время вне активного окна не учитываются.")
                                 .font(.caption).foregroundStyle(.secondary)
+                        }
                         }
                     }
                 }

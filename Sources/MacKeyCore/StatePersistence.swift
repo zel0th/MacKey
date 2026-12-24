@@ -15,6 +15,17 @@ import Foundation
         self.init { state in
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(state)
+            // Preserve a one-time pre-upgrade snapshot before adding new enum
+            // values an older app may not understand. Never replace the backup.
+            let backup = url.deletingLastPathComponent().appendingPathComponent("state-pre-1.2.json")
+            if FileManager.default.fileExists(atPath: url.path) && !FileManager.default.fileExists(atPath: backup.path) {
+                let original = try Data(contentsOf: url)
+                _ = try JSONDecoder().decode(SavedState.self, from: original)
+                let temporary = backup.deletingLastPathComponent().appendingPathComponent(".state-backup-\(UUID().uuidString)")
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                try original.write(to: temporary, options: .atomic)
+                try FileManager.default.moveItem(at: temporary, to: backup)
+            }
             try data.write(to: url, options: .atomic)
         }
     }
