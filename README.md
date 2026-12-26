@@ -1,5 +1,21 @@
 # MacKey
 
+**Текущая проверенная предварительная версия / Current verified preview: 1.2.0** · Apple Silicon · macOS 14+
+
+[Скачать / Download release v1.2.0](https://github.com/zel0th/MacKey/releases/tag/v1.2.0) · [Исходники этой сборки / Exact release source](https://github.com/zel0th/MacKey/tree/d9e5be018fd92602f858fb60b4b88cc5419f9e57)
+
+Нативный клавиатурный тренажёр с подсказками пальцев, персональными занятиями по слабым клавишам и сочетаниям, цифровым блоком, упражнениями с кодом и сочетаниями клавиш, статистикой за 7 и 30 дней.
+
+Native typing trainer with finger guidance, personalized weak-key and pair practice, number-pad, code and shortcut exercises, and 7/30-day progress reports.
+
+Упражнения с кодом не выполняют его; локальная история и тренировки. / Code drills do not execute code; practice and progress are local.
+
+Распакуйте архив (или откройте DMG, если он предусмотрен выпуском) и перенесите `MacKey.app` в «Программы». Сборка подписана ad hoc, без нотариализации Apple. / Unpack the archive (or open the DMG if supplied) and move the application to Applications. Ad-hoc signed, not Apple-notarized.
+
+## Документация предыдущей версии / Previous-version documentation
+
+Ниже сохранена документация предыдущего состояния основной ветки. Номера версий и ссылки в ней относятся к прежним выпускам. / The documentation below preserves the earlier main-branch state; its version numbers and links refer to earlier releases.
+
 Нативный клавиатурный тренажёр для macOS на Swift и SwiftUI. Полная экранная клавиатура с функциональным рядом F1–F12, отдельным пастельным цветом каждого пальца, полупрозрачными клавишами и векторными подсказками рук.
 
 ![MacKey — тёмная тема](Design/MacKey-dark.png)
