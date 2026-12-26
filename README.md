@@ -100,3 +100,9 @@ F1–F12 отображаются и подсвечиваются при пол�
 ## Связь с KeyKey
 
 MacKey — самостоятельная реализация поведения, изученного по установленному KeyKey, предоставленным снимкам и статье [Lifehacker](https://lifehacker.ru/keykey/). Исходный код, изображения, словари и точная закрытая модель адаптации KeyKey не копировались. Пороговые значения обучения, словари и звёзды определены в исходниках MacKey. Это не утверждение о побитовой или алгоритмической идентичности коммерческому приложению. Подробности — в `Documentation/FEATURES.md`.
+
+## Лицензия / License
+
+Собственный исходный код MacKey, включая код опубликованной версии v1.2.0, распространяется по [лицензии MIT](LICENSE), © 2026 zel0th. Сторонние компоненты, данные и материалы сохраняют свои первоначальные лицензии и уведомления.
+
+MacKey's original source code, including the source of release v1.2.0, is licensed under the [MIT License](LICENSE), copyright 2026 zel0th. Third-party components, data and materials retain their respective licenses and notices.
