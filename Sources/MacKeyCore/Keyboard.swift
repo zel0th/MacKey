@@ -50,17 +50,22 @@ public struct KeyboardLayout: Identifiable, Codable, Equatable, Sendable {
     public func hint(for character: Character) -> (code: Int, shift: Bool, option: Bool)? {
         if character == " " { return (49, false, false) }
         let c = String(character)
-        for code in glyphs.keys.sorted() {
-            guard let g = glyphs[code] else { continue }
-            if g.base == c { return (code, false, false) }
-            if g.shifted == c { return (code, true, false) }
+        // Ordinary layers win over Option layers. Within a layer choose the
+        // lowest key code (base before shifted), exactly as the sorted scans.
+        // One dictionary pass avoids sorting/allocating key arrays per keystroke.
+        var ordinary: (code: Int, shift: Bool, option: Bool)?
+        var alternate: (code: Int, shift: Bool, option: Bool)?
+        for (code, glyph) in glyphs {
+            if ordinary.map({ code < $0.code }) ?? true {
+                if glyph.base == c { ordinary = (code, false, false) }
+                else if glyph.shifted == c { ordinary = (code, true, false) }
+            }
+            if alternate.map({ code < $0.code }) ?? true {
+                if glyph.option == c { alternate = (code, false, true) }
+                else if glyph.optionShift == c { alternate = (code, true, true) }
+            }
         }
-        for code in glyphs.keys.sorted() {
-            guard let g = glyphs[code] else { continue }
-            if g.option == c { return (code, false, true) }
-            if g.optionShift == c { return (code, true, true) }
-        }
-        return nil
+        return ordinary ?? alternate
     }
     public static let numberCodes = [50,18,19,20,21,23,22,26,28,25,29,27,24]
     public static let topCodes = [12,13,14,15,17,16,32,34,31,35,33,30,42]

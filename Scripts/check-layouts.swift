@@ -1,5 +1,20 @@
 import Foundation
 @main struct Probe {
+    private static func sortedHint(_ layout: KeyboardLayout, _ character: Character) -> (code: Int, shift: Bool, option: Bool)? {
+        if character == " " { return (49, false, false) }
+        let value = String(character)
+        for code in layout.glyphs.keys.sorted() {
+            guard let glyph = layout.glyphs[code] else { continue }
+            if glyph.base == value { return (code, false, false) }
+            if glyph.shifted == value { return (code, true, false) }
+        }
+        for code in layout.glyphs.keys.sorted() {
+            guard let glyph = layout.glyphs[code] else { continue }
+            if glyph.option == value { return (code, false, true) }
+            if glyph.optionShift == value { return (code, true, true) }
+        }
+        return nil
+    }
     @MainActor static func main() throws {
         let layouts = LayoutCatalog.load()
         var cases = 0
@@ -21,6 +36,11 @@ import Foundation
                     }
                     let code = CodePractice.lesson(layout: physical, count: 12, using: &rng)
                     precondition(code.allSatisfy(physical.supported.contains))
+                    for character in physical.supported.union(["🦄", " ", "\u{301}"]) {
+                        let reference = sortedHint(physical, character)
+                        let actual = physical.hint(for: character)
+                        precondition(reference?.code == actual?.code && reference?.shift == actual?.shift && reference?.option == actual?.option, "Hint priority changed for \(layout.id): \(character)")
+                    }
                     for character in physical.supported {
                         guard let hint = physical.hint(for: character) else { fatalError("Unreachable glyph \(layout.id): \(character)") }
                         precondition(physical.character(code: hint.code, shift: hint.shift, caps: false, option: hint.option) == character)
