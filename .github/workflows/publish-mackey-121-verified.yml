@@ -1,0 +1,107 @@
+name: Publish already verified MacKey 1.2.1
+on:
+  push:
+    branches: [codex/publish-1.2.1]
+    paths: ['.github/workflows/publish-mackey-121-verified.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: mackey-publish-121
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'zel0th/MacKey' && github.ref == 'refs/heads/codex/publish-1.2.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: zel0th/MacKey
+    steps:
+      - name: Verify the exact native test run and archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=ac365b2cf44e9a86157e5f0c13e469d2e5164894
+          gh api repos/zel0th/MacKey/actions/runs/52757654120 > run.json
+          jq -e --arg sha "$sha" '.head_sha == $sha and .status == "completed" and .conclusion == "success" and .run_attempt == 2' run.json >/dev/null
+          gh api repos/zel0th/MacKey/actions/runs/52757654120/attempts/2/jobs > jobs.json
+          jq -e 'any(.jobs[]; .id == 163435885414 and .name == "native-preview" and .conclusion == "success" and any(.steps[]; .name == "Isolated text and persistence checks, exact hint A/B" and .conclusion == "success") and any(.steps[]; .name == "Package test build (no release)" and .conclusion == "success"))' jobs.json >/dev/null
+          gh api repos/zel0th/MacKey/actions/artifacts/18263095215 > meta.json
+          jq -e --arg sha "$sha" '.workflow_run.id == 52757654120 and .workflow_run.head_sha == $sha and .expired == false and .size_in_bytes == 2062680 and .digest == "sha256:8295e2c7974a449749bf4cb66de98923d3c0044740b49ae9063bc88b92322677"' meta.json >/dev/null
+          gh api repos/zel0th/MacKey/actions/artifacts/18263095215/zip > preview.zip
+          echo '8295e2c7974a449749bf4cb66de98923d3c0044740b49ae9063bc88b92322677  preview.zip' | sha256sum -c
+          unzip -tq preview.zip
+          python3 - <<'PY'
+          import json, pathlib, plistlib, zipfile
+          dst=pathlib.Path("release")
+          dst.mkdir()
+          files={
+            "releases/MacKey-1.2.1-macOS-arm64.zip":"MacKey-1.2.1-macOS-arm64.zip",
+            "releases/SHA256SUMS.txt":"SHA256SUMS.txt",
+            "hint-benchmark.json":"hint-benchmark.json",
+            "mackey-screenshots/light.png":"MacKey-light.png",
+            "mackey-screenshots/dark.png":"MacKey-dark.png",
+          }
+          with zipfile.ZipFile("preview.zip") as z:
+              for src, name in files.items():
+                  (dst/name).write_bytes(z.read(src))
+          with zipfile.ZipFile(dst/"MacKey-1.2.1-macOS-arm64.zip") as z:
+              root="MacKey.app/Contents/"
+              p=plistlib.loads(z.read(root+"Info.plist"))
+              assert p["CFBundleShortVersionString"]=="1.2.1" and str(p["CFBundleVersion"])=="8"
+              assert p["CFBundleIdentifier"]=="dev.mackey.MacKey"
+              assert root+"MacOS/MacKey" in z.namelist()
+              assert root+"_CodeSignature/CodeResources" in z.namelist()
+          report=json.loads((dst/"hint-benchmark.json").read_text())
+          assert report["baseline"]=="d9e5be018fd92602f858fb60b4b88cc5419f9e57"
+          assert report["candidate"]=="ac365b2cf44e9a86157e5f0c13e469d2e5164894"
+          assert report["arch"]=="arm64" and report["pairs"]==7 and len(report["trials"])==7
+          for trial in report["trials"]:
+              assert trial["before"]["exact_hint_sha256"] == trial["after"]["exact_hint_sha256"] == "3b56fc0c5b512fb0b96c9ec9707139697983e2be72573567193f57425a89746a"
+              assert trial["before"]["lookups"] == trial["after"]["lookups"] == 3609280
+          PY
+          cd release
+          test "$(wc -l < SHA256SUMS.txt)" = 1
+          grep -Ex 'b3ecb2b682ace5b2d1b2dbbf6257bb9228430c9cfedf41991be5675e26687ba6  MacKey-1\.2\.1-macOS-arm64\.zip' SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq MacKey-1.2.1-macOS-arm64.zip
+          echo '13934698b5c5128aa24570ce1112ce4fd002f6ad15dbc0979cc65acbd408c69f  MacKey-light.png' | sha256sum -c
+          echo 'c37772708965bac310934fd8adf93d0ab0e67622ff0c129903cc54e45d3ebf64  MacKey-dark.png' | sha256sum -c
+      - name: Create and validate draft before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v1.2.1
+          sha=ac365b2cf44e9a86157e5f0c13e469d2e5164894
+          if gh release view "$tag" >/dev/null 2>&1 || gh api repos/zel0th/MacKey/git/ref/tags/"$tag" >/dev/null 2>&1; then
+            echo "Release or tag already exists; refusing to replace it." >&2
+            exit 1
+          fi
+          cat > notes.md <<'NOTES'
+          ## Русский
+          - Оптимизирован поиск клавиши-подсказки: один проход вместо повторных сортировок, с сохранением прежнего приоритета клавиш, Shift и Option.
+          - 49/49 тестов прошли; нативные проверки раскладок и сохранения также успешны.
+          - В воспроизводимом синтетическом тесте (68 раскладок, 138 сочетаний раскладки/формы клавиатуры, 3,609,280 поисков за прогон, 7 пар) медиана времени 14,34 → 8,76 с (в 1,64 раза быстрее), CPU 14,18 → 8,75 с (−38,3%). Содержимое всех подсказок в точности совпало, расход памяти практически не изменился. Это замер конкретной операции, не скорости всего приложения.
+          ## English
+          - One-pass keyboard hint selection replaces repeated sorting, preserving key, Shift and Option priority.
+          - 49 tests and native layout/persistence checks passed. In a synthetic native A/B workload (68 layouts, 138 shape/layout combinations, 3,609,280 lookups per trial, 7 pairs), median elapsed time improved 14.34 → 8.76 s (1.64×); CPU time decreased 14.18 → 8.75 s (−38.3%), exact hint outputs unchanged, memory nearly unchanged. This measures the lookup operation, not whole-app runtime.
+          ## Screenshots / Скриншоты
+          Actual native macOS 27 windows, empty isolated synthetic training session.
+          ![Light](https://github.com/zel0th/MacKey/releases/download/v1.2.1/MacKey-light.png)
+          ![Dark](https://github.com/zel0th/MacKey/releases/download/v1.2.1/MacKey-dark.png)
+          ## Verification
+          [Native build and checks](https://github.com/zel0th/MacKey/actions/runs/52757654120), attempt 2. Apple Silicon, macOS 14+ deployment target; tested on macOS 27.0.1. Ad hoc signed, not Apple-notarized. This is the verified CI archive, not a rebuild.
+          NOTES
+          gh release create "$tag" release/MacKey-1.2.1-macOS-arm64.zip release/SHA256SUMS.txt release/hint-benchmark.json release/MacKey-light.png release/MacKey-dark.png --target "$sha" --title 'MacKey 1.2.1 — Hint performance' --notes-file notes.md --draft --prerelease
+          rid=$(gh api repos/zel0th/MacKey/releases --paginate | jq -s -er '[.[][] | select(.tag_name == "v1.2.1" and .draft == true)] | if length == 1 then .[0].id else error("Expected one matching draft") end')
+          gh api repos/zel0th/MacKey/releases/"$rid"/assets > assets.json
+          jq -e 'length == 5 and all(.[]; .state == "uploaded")' assets.json >/dev/null
+          for f in release/*; do
+            name=$(basename "$f")
+            digest=$(sha256sum "$f" | cut -d' ' -f1)
+            size=$(stat -c %s "$f")
+            jq -e --arg n "$name" --arg digest "sha256:$digest" --argjson size "$size" 'any(.[]; .name == $n and .digest == $digest and .size == $size)' assets.json >/dev/null
+          done
+          gh release edit "$tag" --draft=false --prerelease
+          gh api repos/zel0th/MacKey/releases/tags/"$tag" --jq '{tag_name, target_commitish, draft, prerelease, assets: [.assets[] | {name, size, digest}]}'
