@@ -10,6 +10,6 @@ RSS/peak footprint from macOS time -l include fixture/report; missing metrics nu
 median/min/max in JSON. No real typing history/preferences or network. Existing separate synthetic
 TextValidation/persistence measurements, full Swift tests, exact sorted-reference layout checks,
 store checks, native Xcode project build, signed ARM64 archive and checksum all required.
-No existing native screenshot harness in MacKey; UI unchanged and no new GUI screenshots claimed.
+Native preview captures actual light/dark application windows from temporary copies of the verified build with unique bundle IDs and empty synthetic MACKEY_DATA_DIR. Window IDs restricted to the fixture child PID, no AX, input, privacy grants or actual history. Capture report explicitly records unavailable hosted WindowServer captures; existing README screenshots stay until verified replacement PNGs are available.
 If hint benchmark is not measurably better, report actual result rather than publish an unproven
 speedup. Staging does not trigger CI; root may promote exact branch codex/key-hint-1.2.1.
