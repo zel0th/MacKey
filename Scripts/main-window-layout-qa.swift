@@ -25,6 +25,36 @@ import Foundation
         if let data=try? JSONSerialization.data(withJSONObject:result,options:[.sortedKeys]),
            let output=String(data:data,encoding:.utf8){print(output)}
     }
+    // Pause only the disposable lesson via its existing accessible footer
+    // button. An already-paused fixture is acceptable, but arbitrary
+    // keyboard input or interacting with another app is not.
+    static func ensurePaused(_ w:AXUIElement,pid:pid_t)->Bool {
+        var pending:[AXUIElement]=[w], buttons:[AXUIElement]=[],nodes=0,resumeVisible=false
+        let deadline=ProcessInfo.processInfo.systemUptime+4
+        while let node=pending.popLast(),nodes<600,ProcessInfo.processInfo.systemUptime<deadline {
+            nodes+=1
+            AXUIElementSetMessagingTimeout(node,0.12)
+            if text(node,kAXRoleAttribute)==kAXButtonRole {
+                let description=text(node,kAXDescriptionAttribute),title=text(node,kAXTitleAttribute)
+                let help=text(node,kAXHelpAttribute)
+                if [description,title].contains("Продолжить тренировку"){resumeVisible=true}
+                if [description,title].contains("Пауза") && help.contains("Esc"){buttons.append(node)}
+            }
+            if let children=get(node,kAXChildrenAttribute) as? [AXUIElement] {
+                pending.append(contentsOf:children.prefix(200))
+            }
+        }
+        guard pending.isEmpty else{return false}
+        if resumeVisible{return true}
+        guard buttons.count==1,let button=buttons.first else{return false}
+        var owner:pid_t=0
+        guard AXUIElementGetPid(button,&owner) == .success,owner==pid,
+              AXUIElementPerformAction(button,kAXPressAction as CFString) == .success else{return false}
+        Thread.sleep(forTimeInterval:0.45)
+        // The normal scan must now independently find the resume overlay
+        // inside the actual window; the successful press alone is not proof.
+        return true
+    }
     static func main() {
         let args=CommandLine.arguments
         guard args.count==5,let pid=pid_t(args[1]),pid>0,
@@ -53,14 +83,21 @@ import Foundation
         if requested && (windowFrame.width<955 || windowFrame.width>1000 || windowFrame.height<735 || windowFrame.height>800) {
             render("inconclusive_minimum_not_reached",["width":windowFrame.width,"height":windowFrame.height]);return
         }
+        if scenario=="paused" && !ensurePaused(w,pid:pid) {
+            render("inconclusive_could_not_pause_fixture",["width":windowFrame.width,"height":windowFrame.height]);return
+        }
         let base:[String:String]=["speed":"символов / мин","accuracy":"точность","errors":"ошибок","text":"Текст упражнения","footer":"Статистика","newLesson":"Новый урок"]
         var expected=scenario=="shortcuts" ? ["quiz":"Сочетания клавиш macOS","footer":"Статистика","newLesson":"Новый урок"] : base
-        if scenario=="standard" || scenario=="maxFont" {
+        if scenario=="standard" || scenario=="paused" || scenario=="maxFont" {
             expected["keyEscape"]="esc · Левый"
             expected["keySpace"]="Пробел"
             expected["fingerLegend"]="Следующий палец"
             expected["plan"]="Следующая тренировка"
             expected["planStart"]="Начать план"
+        }
+        if scenario=="paused" {
+            expected["resumeOverlay"]="Продолжить тренировку"
+            expected["pausedLesson"]="Пауза"
         }
         if scenario=="keypad" {expected["keypad"]="Физический цифровой блок"}
         var matches:[String:[CGRect]] = [:],scrollRoles=0,nodes=0
@@ -73,6 +110,7 @@ import Foundation
             if role==kAXScrollAreaRole || role==kAXScrollBarRole {scrollRoles+=1}
             let labels=[text(node,kAXDescriptionAttribute),text(node,kAXTitleAttribute),text(node,kAXHelpAttribute)]
             for (key,needle) in expected where labels.contains(where:{$0.localizedCaseInsensitiveContains(needle)}) {
+                if key=="resumeOverlay" && role != kAXButtonRole {continue}
                 if let rect=frame(node){matches[key,default:[]].append(rect)}
             }
             if let children=get(node,kAXChildrenAttribute) as? [AXUIElement] {

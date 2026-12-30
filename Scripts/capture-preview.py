@@ -18,7 +18,9 @@ def seed(state,appearance,scenario):
            "capitals":False,"numbers":False,"punctuation":False,"showKeyboard":True,"showKeyHint":True,
            "showFingerHint":True,"sound":False,"wordsPerMinute":False,"shape":"ISO","appearance":appearance,
            "errorPolicy":"retry","wordCount":24,"fontSize":40}
-    if scenario=="maxFont":
+    if scenario=="paused":
+        prefs.update(capitals=True)
+    elif scenario=="maxFont":
         prefs.update(fontSize=48,capitals=True)
     elif scenario=="keypad":
         prefs.update(fontSize=48,practiceFocus="numeric",numericInput="keypad")
@@ -106,7 +108,7 @@ def main():
             if args.layout_regression:
                 layout_helper=folder/"main-window-layout-qa"
                 subprocess.run(["xcrun","swiftc","-parse-as-library",str(ROOT/"Scripts/main-window-layout-qa.swift"),"-o",str(layout_helper)],check=True,timeout=45)
-                cases=[("light","standard",False),("dark","standard",True),("dark","maxFont",True),("dark","keypad",True),("light","shortcuts",True)]
+                cases=[("light","standard",False),("dark","paused",True),("dark","maxFont",True),("dark","keypad",True),("light","shortcuts",True)]
             else:
                 layout_helper=None
                 cases=[("light","standard",False),("dark","standard",False)]
