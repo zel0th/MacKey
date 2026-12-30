@@ -4,6 +4,7 @@ import MacKeyCore
 #endif
 
 struct KeyboardView: View {
+    static let legendHeight: Double = 30
     let store: TrainingStore
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -32,7 +33,7 @@ struct KeyboardView: View {
                         HandsOverlay(active: activeFinger).equatable()
                     }
                 }
-            }.aspectRatio(15 / 6.55, contentMode: .fit)
+            }.aspectRatio(1 / KeyboardViewport.aspectHeight, contentMode: .fit)
             if preferences.showFingerHint {
                 HStack(spacing: 16) {
                     HStack(spacing: 7) {
@@ -44,6 +45,7 @@ struct KeyboardView: View {
                         }
                     }
                 }
+                .frame(height: 22)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(hintsEnabled ? "Следующий палец: \(activeFinger?.fullTitle ?? "большой")" : "Расположение пальцев")
             }

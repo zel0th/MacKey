@@ -64,36 +64,23 @@ struct MainView: View {
     @Bindable var store: TrainingStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showPlanDetails = false
     var body: some View {
-        GeometryReader { geometry in
         ZStack {
             MacKeyWindowBackdrop()
             VStack(spacing: 0) {
                 header
-                ScrollView {
-                    VStack(spacing: 18) {
-                        if store.isShortcutDrill {
-                            shortcutArea
-                        } else {
-                            metrics.padding(.top, 12)
-                            practiceArea
-                            if store.preferences.showKeyboard {
-                                if store.isKeypadDrill { keypadArea }
-                                else {
-                                    KeyboardView(store: store)
-                                        .frame(maxWidth: max(520, min(geometry.size.width - 88, (geometry.size.height - TranscriptView.height(for: Double(store.preferences.fontSize)) - 340) * 15 / 6.55)))
-                                        .padding(.top, 4)
-                                }
-                            }
-                            if store.preferences.mode != .custom && (store.preferences.focus == .adaptive || store.preferences.focus == .plan) { planArea }
-                        }
-                    }.padding(.horizontal, 44).padding(.bottom, 16).frame(maxWidth: 1280)
-                        .frame(maxWidth: .infinity)
-                }.scrollIndicators(.hidden)
+                // The center receives only the height left after the fixed
+                // header and footer. The keyboard then fits the actual space
+                // left by metrics, transcript and the compact plan row.
+                if store.isShortcutDrill {
+                    shortcutArea.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    trainingContent
+                }
                 footer
             }
             KeyboardInput(store: store).frame(width: 0, height: 0)
-        }
         }
         .tint(MacKeyTheme.accent)
         .frame(minWidth: 960, minHeight: 740)
@@ -123,6 +110,42 @@ struct MainView: View {
             Button("Понятно") { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }
     }
+    private var showsPlan: Bool {
+        store.preferences.mode != .custom && (store.preferences.focus == .adaptive || store.preferences.focus == .plan)
+    }
+    private var trainingContent: some View {
+        VStack(spacing: 10) {
+            metrics.fixedSize(horizontal: false, vertical: true)
+            practiceArea.fixedSize(horizontal: false, vertical: true)
+            if store.preferences.showKeyboard {
+                GeometryReader { slot in
+                    if store.isKeypadDrill {
+                        keypadArea(availableHeight: slot.size.height)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        let legend = store.preferences.showFingerHint ? KeyboardView.legendHeight : 0
+                        let width = KeyboardViewport.fitWidth(availableWidth: slot.size.width, availableHeight: slot.size.height, legendHeight: legend)
+                        if width >= 240 {
+                            KeyboardView(store: store)
+                                .frame(width: width, height: width * KeyboardViewport.aspectHeight + legend)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            Text("Увеличьте высоту окна для отображения клавиатуры")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                }
+                .layoutPriority(1)
+            } else {
+                Spacer(minLength: 0)
+            }
+            if showsPlan { compactPlanArea.fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(.horizontal, 32).padding(.vertical, 10)
+        .frame(maxWidth: 1280)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
     private var header: some View {
         HStack(spacing: 18) {
             HStack(spacing: 9) { Image(systemName: "keyboard").foregroundStyle(MacKeyTheme.accent); Text("MacKey").font(.system(size: 15, weight: .semibold, design: .rounded)) }
@@ -141,14 +164,23 @@ struct MainView: View {
         }.buttonStyle(.plain).padding(.horizontal, 28).padding(.top, 15).padding(.bottom, 14)
         .macKeyGlassChrome()
     }
-    private var metrics: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            HStack(spacing: 64) {
-                MetricView(symbol: "wind", value: String(Int(store.engine.cpm(at: context.date) / (store.preferences.wordsPerMinute ? 5 : 1))), label: store.preferences.wordsPerMinute ? "слов / мин" : "символов / мин")
-                MetricView(symbol: "scope", value: String(format: "%.0f", store.engine.accuracy), suffix: "%", label: "точность")
-                MetricView(symbol: "delete.left", value: String(store.engine.errors), label: "ошибок")
-            }.frame(maxWidth: .infinity)
+    @ViewBuilder private var metrics: some View {
+        // CPM is stable before the lesson starts, during pause and after
+        // completion. Don't keep an idle timeline running in those states.
+        if store.engine.startedAt != nil && !store.paused && !store.engine.isComplete {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                metricsRow(at: context.date)
+            }
+        } else {
+            metricsRow(at: .now)
         }
+    }
+    private func metricsRow(at date: Date) -> some View {
+        HStack(spacing: 36) {
+            MetricView(symbol: "wind", value: String(Int(store.engine.cpm(at: date) / (store.preferences.wordsPerMinute ? 5 : 1))), label: store.preferences.wordsPerMinute ? "слов / мин" : "символов / мин")
+            MetricView(symbol: "scope", value: String(format: "%.0f", store.engine.accuracy), suffix: "%", label: "точность")
+            MetricView(symbol: "delete.left", value: String(store.engine.errors), label: "ошибок")
+        }.frame(maxWidth: .infinity)
     }
     private var practiceArea: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -192,6 +224,29 @@ struct MainView: View {
             }.font(.system(size: 11)).frame(height: 16)
         }
     }
+    private var compactPlanArea: some View {
+        let plan = store.currentPlan ?? store.nextPlan
+        let title = store.currentPlan == nil ? "Следующая тренировка" : "Цели текущей тренировки"
+        let summary = plan.flatMap { $0.targets.isEmpty ? nil : $0.targets.map(\.text).joined(separator: " · ") } ?? "Пока нет подтверждённых слабых символов"
+        return HStack(spacing: 10) {
+            Label(title, systemImage: "target")
+                .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { showPlanDetails.toggle() } label: { Image(systemName: "info.circle") }
+                .buttonStyle(.plain)
+                .help("Подробности плана").accessibilityLabel("Подробности плана")
+                .popover(isPresented: $showPlanDetails, arrowEdge: .bottom) {
+                    planArea.frame(width: 530).padding(10)
+                }
+            if store.currentPlan == nil || store.engine.isComplete {
+                Button(store.engine.isComplete ? "Следующий план" : "Начать план") { store.startRecommendedDrill() }
+                    .buttonStyle(.bordered).controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+    }
     private var planArea: some View {
         let plan = store.currentPlan ?? store.nextPlan
         return VStack(alignment: .leading, spacing: 6) {
@@ -226,8 +281,9 @@ struct MainView: View {
             }
         }.padding(12).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
     }
-    private var keypadArea: some View {
-        VStack(spacing: 8) {
+    private func keypadArea(availableHeight: Double) -> some View {
+        let keyHeight = max(28, min(55, (availableHeight - 70) / 4))
+        return VStack(spacing: 6) {
             Text("Физический цифровой блок · только цифры").font(.caption).foregroundStyle(.secondary)
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach([[89,91,92], [86,87,88], [83,84,85], [82]], id: \.self) { row in
@@ -236,7 +292,7 @@ struct MainView: View {
                             let target = store.hintsEnabled && store.preferences.showKeyHint && store.hint?.code == code
                             let pressed = store.pressedCodes.contains(code)
                             Text(String(NumericPractice.keypad[code] ?? " "))
-                                .font(.largeTitle.monospacedDigit()).frame(width: 72, height: 55)
+                                .font(.system(size: min(28, keyHeight * 0.53)).monospacedDigit()).frame(width: min(72, keyHeight * 1.3), height: keyHeight)
                                 .foregroundStyle(pressed && store.lastError ? Color.red : target ? MacKeyTheme.accent : Color.primary)
                                 .background(.primary.opacity(pressed ? 0.13 : 0.055), in: RoundedRectangle(cornerRadius: 10))
                                 .overlay { RoundedRectangle(cornerRadius: 10).stroke(target ? MacKeyTheme.accent : Color.clear, lineWidth: 2) }
@@ -296,12 +352,12 @@ struct MetricView: View {
     var suffix = ""
     let label: String
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 24, weight: .light)).foregroundStyle(.secondary).frame(width: 52, height: 52).background(.primary.opacity(0.045), in: Circle())
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) { Text(value).font(.system(size: 43, weight: .light, design: .rounded)); Text(suffix).font(.system(size: 17)) }.monospacedDigit()
-                Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
-            }.frame(minWidth: 96, alignment: .leading)
+        HStack(spacing: 9) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .light)).foregroundStyle(.secondary).frame(width: 34, height: 34).background(.primary.opacity(0.045), in: Circle())
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) { Text(value).font(.system(size: 30, weight: .light, design: .rounded)); Text(suffix).font(.system(size: 13)) }.monospacedDigit()
+                Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
+            }.frame(minWidth: 83, alignment: .leading)
         }.accessibilityElement(children: .ignore).accessibilityLabel("\(label): \(value)\(suffix)")
     }
 }

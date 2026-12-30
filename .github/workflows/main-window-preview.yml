@@ -1,0 +1,60 @@
+name: MacKey 1.2.2 native no-scroll main-window preview
+on:
+  push:
+    branches: [codex/main-window-1.2.2]
+permissions:
+  contents: read
+concurrency:
+  group: mackey-main-window-122
+  cancel-in-progress: false
+jobs:
+  native-layout-preview:
+    if: github.repository == 'zel0th/MacKey' && github.ref == 'refs/heads/codex/main-window-1.2.2'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Confirm GitHub-hosted Apple Silicon runner
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Regression tests including adaptive keyboard sizing
+        run: swift test --parallel
+      - name: Check native layouts and saved preferences
+        run: |
+          bash Scripts/check-layouts.sh
+          bash Scripts/check-store.sh
+      - name: Native Xcode project build
+        run: xcodebuild -project MacKey.xcodeproj -scheme MacKey -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Package exact candidate (no publication)
+        run: |
+          set -euo pipefail
+          bash Scripts/build-app.sh
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/MacKey.app/Contents/Info.plist)" = 1.2.2
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/MacKey.app/Contents/Info.plist)" = 9
+          codesign --verify --deep --strict build/MacKey.app
+          test "$(file -b build/MacKey.app/Contents/MacOS/MacKey | grep -c arm64)" -ge 1
+          cd build/releases
+          shasum -a 256 -c SHA256SUMS.txt
+          unzip -tq MacKey-1.2.2-macOS-arm64.zip
+      - name: Verify actual main windows at default and minimum size, no scroll
+        run: python3 Scripts/capture-preview.py --app build/MacKey.app --output build/mackey-layout-screenshots --layout-regression
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MacKey-1.2.2-layout-preview-${{ github.sha }}
+          path: |
+            build/releases/MacKey-1.2.2-macOS-arm64.zip
+            build/releases/SHA256SUMS.txt
+            build/mackey-layout-screenshots/
+          if-no-files-found: warn
+          retention-days: 14

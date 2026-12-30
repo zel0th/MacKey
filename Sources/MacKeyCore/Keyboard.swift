@@ -152,3 +152,15 @@ public enum KeyboardGeometry {
         return keys
     }
 }
+
+
+/// Fits the physical keyboard proportions into the view's remaining size.
+/// The optional legend is separate from the key grid and consumes real height.
+public enum KeyboardViewport {
+    public static let aspectHeight = 6.55 / 15.0
+    public static func fitWidth(availableWidth: Double, availableHeight: Double, legendHeight: Double) -> Double {
+        guard availableWidth.isFinite, availableHeight.isFinite, legendHeight.isFinite else { return 0 }
+        let usableHeight = max(0, availableHeight - max(0, legendHeight))
+        return max(0, min(availableWidth, usableHeight / aspectHeight))
+    }
+}

@@ -648,3 +648,25 @@ private final class WriteProbe: @unchecked Sendable {
         #expect(try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: url)).preferences.focus == .code)
     }
 }
+
+
+@Suite("Keyboard viewport") struct KeyboardViewportTests {
+    @Test func widthBoundKeepsAspect() {
+        let w = KeyboardViewport.fitWidth(availableWidth: 850, availableHeight: 600, legendHeight: 30)
+        #expect(w == 850)
+        #expect(w * KeyboardViewport.aspectHeight + 30 <= 600)
+    }
+    @Test func heightBoundReservesLegend() {
+        let w = KeyboardViewport.fitWidth(availableWidth: 1400, availableHeight: 290, legendHeight: 30)
+        #expect(w < 1400)
+        #expect(abs(w * KeyboardViewport.aspectHeight + 30 - 290) < 0.00001)
+        let noLegend = KeyboardViewport.fitWidth(availableWidth: 1400, availableHeight: 290, legendHeight: 0)
+        #expect(noLegend > w)
+        #expect(abs(noLegend * KeyboardViewport.aspectHeight - 290) < 0.00001)
+    }
+    @Test func unavailableOrInvalidBoundsDoNotProduceNegativeFrames() {
+        #expect(KeyboardViewport.fitWidth(availableWidth: 900, availableHeight: 25, legendHeight: 30) == 0)
+        #expect(KeyboardViewport.fitWidth(availableWidth: -10, availableHeight: 400, legendHeight: 0) == 0)
+        #expect(KeyboardViewport.fitWidth(availableWidth: .infinity, availableHeight: 400, legendHeight: 0) == 0)
+    }
+}
