@@ -1,0 +1,69 @@
+name: MacKey 1.2.1 native hint performance preview
+on:
+  push:
+    branches: [codex/key-hint-1.2.1]
+permissions:
+  contents: read
+
+concurrency:
+  group: mackey-hint-preview
+  cancel-in-progress: false
+
+jobs:
+  native-preview:
+    if: github.repository == 'zel0th/MacKey' && github.ref == 'refs/heads/codex/key-hint-1.2.1'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - name: Confirm GitHub-hosted Apple Silicon runner
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test training engine and pagination
+        run: swift test --parallel
+      - name: Check macOS layouts and saved preferences
+        run: |
+          bash Scripts/check-layouts.sh
+          bash Scripts/check-store.sh
+      - name: Isolated text and persistence checks, exact hint A/B
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          bash Scripts/check-performance.sh | tee build/check-performance.txt
+          python3 Scripts/benchmark-hints.py --report build/hint-benchmark.json | tee build/hint-benchmark.txt
+      - name: Build the native Xcode project
+        run: xcodebuild -project MacKey.xcodeproj -scheme MacKey -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Package test build (no release)
+        run: |
+          set -euo pipefail
+          bash Scripts/build-app.sh
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/MacKey.app/Contents/Info.plist)" = 1.2.1
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/MacKey.app/Contents/Info.plist)" = 8
+          codesign --verify --deep --strict build/MacKey.app
+          test "$(file -b build/MacKey.app/Contents/MacOS/MacKey | grep -c arm64)" -ge 1
+          cd build/releases
+          test -f MacKey-1.2.1-macOS-arm64.zip
+          shasum -a 256 -c SHA256SUMS.txt
+          unzip -t MacKey-1.2.1-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MacKey-1.2.1-preview-${{ github.sha }}
+          path: |
+            build/releases/MacKey-1.2.1-macOS-arm64.zip
+            build/releases/SHA256SUMS.txt
+            build/check-performance.txt
+            build/hint-benchmark.json
+            build/hint-benchmark.txt
+          if-no-files-found: error
+          retention-days: 14
