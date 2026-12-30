@@ -109,7 +109,14 @@ import Foundation
             let role=text(node,kAXRoleAttribute)
             if role==kAXScrollAreaRole || role==kAXScrollBarRole {scrollRoles+=1}
             let labels=[text(node,kAXDescriptionAttribute),text(node,kAXTitleAttribute),text(node,kAXHelpAttribute)]
-            for (key,needle) in expected where labels.contains(where:{$0.localizedCaseInsensitiveContains(needle)}) {
+            // SwiftUI Text exposes the displayed string as AXValue on this
+            // macOS SDK, rather than AXTitle/AXDescription. For heading
+            // checks accept that value only on actual static-text leaves.
+            let headingKeys:Set<String>=["plan","keypad","quiz"]
+            let staticLabels = role == kAXStaticTextRole ? labels + [text(node,kAXValueAttribute)] : []
+            for (key,needle) in expected {
+                let candidates = headingKeys.contains(key) ? staticLabels : labels
+                guard candidates.contains(where:{$0.localizedCaseInsensitiveContains(needle)}) else{continue}
                 if key=="resumeOverlay" && role != kAXButtonRole {continue}
                 if let rect=frame(node){matches[key,default:[]].append(rect)}
             }
