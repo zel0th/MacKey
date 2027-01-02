@@ -55,6 +55,65 @@ import Foundation
         // inside the actual window; the successful press alone is not proof.
         return true
     }
+    // Exercise the real “Мои тексты” toolbar button and attached editor in
+    // the same disposable fixture. Never use global typing or user data.
+    static func customTextQA(_ app: AXUIElement, _ window: AXUIElement, pid: pid_t) {
+        func nodes(_ root: AXUIElement) -> [AXUIElement] {
+            var pending = [root], visited: [AXUIElement] = []
+            let deadline = ProcessInfo.processInfo.systemUptime + 4
+            while let node = pending.popLast(), visited.count < 600, ProcessInfo.processInfo.systemUptime < deadline {
+                visited.append(node)
+                AXUIElementSetMessagingTimeout(node, 0.12)
+                if let children = get(node, kAXChildrenAttribute) as? [AXUIElement] {
+                    pending.append(contentsOf: children.prefix(200))
+                }
+            }
+            return pending.isEmpty ? visited : []
+        }
+        func matches(_ root: AXUIElement, role: String, label: String) -> [AXUIElement] {
+            nodes(root).filter { node in
+                guard text(node,kAXRoleAttribute) == role else { return false }
+                let keys = [kAXDescriptionAttribute,kAXTitleAttribute,kAXHelpAttribute]
+                    + (role == kAXStaticTextRole ? [kAXValueAttribute] : [])
+                return keys.contains {
+                    let value = text(node,$0)
+                    return role == kAXButtonRole ? value == label : value.contains(label)
+                }
+            }
+        }
+        guard let library=matches(window,role:kAXButtonRole,label:"Мои тексты").first,
+              AXUIElementPerformAction(library,kAXPressAction as CFString) == .success else {
+            render("inconclusive_custom_text_open"); return
+        }
+        Thread.sleep(forTimeInterval:0.6)
+        func currentEditor() -> AXUIElement? {
+            matches(app,role:kAXTextAreaRole,label:"Текст упражнения").first
+        }
+        func enabled() -> Bool? {
+            guard let start=matches(app,role:kAXButtonRole,label:"Начать").first,
+                  let value=get(start,kAXEnabledAttribute) as? Bool else {return nil}
+            return value
+        }
+        func message(_ label:String)->Bool { !matches(app,role:kAXStaticTextRole,label:label).isEmpty }
+        guard let editor=currentEditor() else {render("fail_custom_text_accessibility_label");return}
+        var owner:pid_t=0
+        guard AXUIElementGetPid(editor,&owner) == .success,owner==pid else {render("inconclusive_custom_text_wrong_owner");return}
+        guard enabled()==false,message("Введите или вставьте текст упражнения") else {render("fail_custom_text_empty_state");return}
+        for (contents, expectedEnabled, warning) in [
+            ("она", true, ""),
+            ("🦄", false, "Нет в раскладке"),
+            (String(repeating:"а",count:50_001),false,"Сократите текст до 50 000")
+        ] {
+            guard let editor=currentEditor(),AXUIElementSetAttributeValue(editor,kAXValueAttribute as CFString,contents as CFTypeRef) == .success else {
+                render("inconclusive_custom_text_value_unsettable");return
+            }
+            Thread.sleep(forTimeInterval:0.45)
+            guard enabled()==expectedEnabled, warning.isEmpty || message(warning) else {
+                render("fail_custom_text_validation_state",["count":contents.count]);return
+            }
+        }
+        render("pass_custom_text_validation",["cases":4])
+    }
     static func main() {
         let args=CommandLine.arguments
         guard args.count==5,let pid=pid_t(args[1]),pid>0,
@@ -69,6 +128,7 @@ import Foundation
             render("inconclusive_fixture_window_count");return
         }
         AXUIElementSetMessagingTimeout(w,0.15)
+        if scenario=="customText" {customTextQA(ax,w,pid:pid);return}
         if requested {
             var size=CGSize(width:960,height:740)
             guard let value=AXValueCreate(.cgSize,&size),

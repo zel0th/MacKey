@@ -31,9 +31,21 @@ struct TextLibraryView: View {
                 }.frame(width: 190)
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("Название упражнения", text: $title).textFieldStyle(.roundedBorder)
-                    TextEditor(text: $text).font(.system(size: 15, design: .monospaced)).scrollContentBackground(.hidden).padding(10).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+                    TextEditor(text: $text).accessibilityLabel("Текст упражнения").font(.system(size: 15, design: .monospaced)).scrollContentBackground(.hidden).padding(10).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
                     Text("\(validation.characterCount) / 50 000 символов · абзацы и табуляция станут пробелами").font(.caption).foregroundStyle(.secondary)
-                    if !validation.unsupported.isEmpty { Text("Нет в раскладке «\(layout.name)»: \(validation.unsupported.prefix(20).map(String.init).joined(separator: " ")). Выберите подходящую раскладку в настройках.").font(.caption).foregroundStyle(.orange) }
+                    switch validation.issue {
+                    case .tooLong:
+                        Label("Сократите текст до 50 000 символов, чтобы начать тренировку.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.primary)
+                    case .empty:
+                        Text("Введите или вставьте текст упражнения, чтобы начать.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    case .unsupportedCharacters:
+                        Label("Нет в раскладке «\(layout.name)»: \(validation.unsupported.prefix(20).map(String.init).joined(separator: " ")). Выберите подходящую раскладку в настройках.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.primary)
+                    case nil:
+                        EmptyView()
+                    }
                     HStack {
                         Button("Открыть TXT…") { importing = true }
                         Button("Вставить") { if let value = NSPasteboard.general.string(forType: .string) { text = value } }

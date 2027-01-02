@@ -288,6 +288,7 @@ struct SeededRandom: RandomNumberGenerator {
         #expect(result.characterCount == count)
         #expect(result.canStart == (count > 0 && count <= 50_000))
         #expect(result.isTooLong == (count > 50_000))
+        #expect(result.issue == (count == 0 ? .empty : count > 50_000 ? .tooLong : nil))
         if result.isTooLong { #expect(result.normalized.isEmpty && result.unsupported.isEmpty) }
     }
     @Test func normalizationAndUnsupportedCharactersAgreeWithEngine() {
@@ -295,8 +296,10 @@ struct SeededRandom: RandomNumberGenerator {
         #expect(result.normalized == "é 🙂 🙂 б")
         #expect(result.unsupported == ["б", "🙂"])
         #expect(!result.canStart)
+        #expect(result.issue == .unsupportedCharacters)
         #expect(Array(result.normalized) == TypingEngine(text: result.normalized).characters)
         #expect(!TextValidation(text: " \n\t ", supported: [" "]).canStart)
+        #expect(TextValidation(text: " \n\t ", supported: [" "]).issue == .empty)
     }
     @Test func keyboardLayersNeverMergeOrSplitGraphemes() throws {
         let layout = KeyboardLayout(id: "test", name: "Test", language: "en", glyphs: [

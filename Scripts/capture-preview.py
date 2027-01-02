@@ -64,7 +64,7 @@ def screenshot(app,helper,folder,destination,appearance,scenario="standard",layo
         layout_result={}
         if layout_helper is not None:
             measured=subprocess.run([str(layout_helper),str(process.pid),identifier,scenario,"minimum" if minimum else "default"],
-                                    text=True,capture_output=True,timeout=20,check=False)
+                                    text=True,capture_output=True,timeout=55 if scenario=="customText" else 20,check=False)
             try:layout_result=json.loads(measured.stdout)
             except ValueError:layout_result={"outcome":"inconclusive_invalid_layout_report"}
             if process.poll() is not None or window()!=win:
@@ -96,7 +96,9 @@ def screenshot(app,helper,folder,destination,appearance,scenario="standard",layo
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument("--app",type=Path,required=True);ap.add_argument("--output",type=Path,required=True)
     ap.add_argument("--layout-regression",action="store_true",help="Verify actual window AX geometry on hosted runner")
+    ap.add_argument("--custom-text-regression",action="store_true",help="Verify real custom text editor validation on hosted runner")
     args=ap.parse_args()
+    if args.layout_regression and args.custom_text_regression:ap.error("Choose one regression group")
     if args.output.exists():ap.error("Output must be new directory")
     if sys.platform!="darwin" or os.environ.get("GITHUB_ACTIONS")!="true":ap.error("Only isolated hosted macOS preview")
     args.output.mkdir(parents=True)
@@ -105,10 +107,10 @@ def main():
         folder=Path(tmp);helper=folder/"window-id"
         try:
             subprocess.run(["xcrun","swiftc","-parse-as-library",str(ROOT/"Scripts/window-id.swift"),"-o",str(helper)],check=True,timeout=45)
-            if args.layout_regression:
+            if args.layout_regression or args.custom_text_regression:
                 layout_helper=folder/"main-window-layout-qa"
                 subprocess.run(["xcrun","swiftc","-parse-as-library",str(ROOT/"Scripts/main-window-layout-qa.swift"),"-o",str(layout_helper)],check=True,timeout=45)
-                cases=[("light","standard",False),("dark","paused",True),("dark","maxFont",True),("dark","keypad",True),("light","shortcuts",True)]
+                cases=([("light","customText",False)] if args.custom_text_regression else [("light","standard",False),("dark","paused",True),("dark","maxFont",True),("dark","keypad",True),("light","shortcuts",True)])
             else:
                 layout_helper=None
                 cases=[("light","standard",False),("dark","standard",False)]
@@ -120,6 +122,8 @@ def main():
             result={a:{"status":"unavailable","reason":"WindowServer helper unavailable"} for a in ("light","dark")}
     (args.output/"capture-report.json").write_text(json.dumps(result,indent=2)+"\n")
     print(json.dumps(result,indent=2))
+    if args.custom_text_regression and (len(result)!=1 or any(row.get("status")!="captured" or row.get("layout",{}).get("outcome")!="pass_custom_text_validation" for row in result.values())):
+        sys.exit(1)
     if args.layout_regression and (len(result)!=5 or any(row.get("status")!="captured" or row.get("layout",{}).get("outcome")!="pass_no_scroll_all_elements_visible" for row in result.values())):
         # Preserve evidence in the artifact before CI concludes failure.
         sys.exit(1)

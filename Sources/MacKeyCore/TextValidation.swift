@@ -8,7 +8,16 @@ public struct TextValidation: Sendable {
     public let normalized: String
     public let unsupported: [Character]
     public var isTooLong: Bool { characterCount > Self.maximumLength }
-    public var canStart: Bool { !isTooLong && !normalized.isEmpty && unsupported.isEmpty }
+    public enum Issue: Equatable, Sendable {
+        case tooLong, empty, unsupportedCharacters
+    }
+    public var issue: Issue? {
+        if isTooLong { return .tooLong }
+        if normalized.isEmpty { return .empty }
+        if !unsupported.isEmpty { return .unsupportedCharacters }
+        return nil
+    }
+    public var canStart: Bool { issue == nil }
 
     public init(text: String, supported: Set<Character>) {
         characterCount = text.count
